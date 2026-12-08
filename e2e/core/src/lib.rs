@@ -258,13 +258,16 @@ impl Expected {
                 }
                 let number = |key: &str| match spec.get(key) {
                     None => Err(ParseError(format!("{at}: missing {key}"))),
-                    Some(toml::Value::Float(f)) => Ok(*f),
+                    Some(toml::Value::Float(f)) if f.is_finite() => Ok(*f),
+                    Some(toml::Value::Float(f)) => {
+                        Err(ParseError(format!("{at}: {key} must be finite, got {f}")))
+                    }
                     Some(toml::Value::Integer(i)) => Ok(*i as f64),
                     Some(_) => Err(ParseError(format!("{at}: {key} must be a number"))),
                 };
                 let value = number("value")?;
                 let tol = number("tol")?;
-                if tol.is_nan() || tol < 0.0 {
+                if tol < 0.0 {
                     return err(format!("{at}: tol must be >= 0, got {tol}"));
                 }
                 checks.push(FieldCheck {
@@ -314,7 +317,7 @@ pub enum Violation {
 impl fmt::Display for Violation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Violation::EmptyRequestId => unimplemented!(),
+            Violation::EmptyRequestId => f.write_str("request_id is empty"),
             Violation::Missing { output } => write!(f, "{output}: never received"),
             Violation::RequestIdMismatch {
                 output,
@@ -347,6 +350,10 @@ impl fmt::Display for Violation {
 
 /// Compare what was collected with what was expected. Empty = pass.
 pub fn check(collected: &Collected, expected: &Expected) -> Vec<Violation> {
+    if collected.request_id.is_empty() {
+        // Without an id nothing ties the outputs to one request.
+        return vec![Violation::EmptyRequestId];
+    }
     let mut violations = Vec::new();
     check_output(
         OutputKind::MaskComparison,
