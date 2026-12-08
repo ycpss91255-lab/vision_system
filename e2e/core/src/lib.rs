@@ -28,7 +28,96 @@ impl OutputKind {
 
     /// Section name in expected.toml (`mask_comparison`, ...).
     pub fn name(self) -> &'static str {
-        unimplemented!()
+        match self {
+            OutputKind::MaskComparison => "mask_comparison",
+            OutputKind::ObjectGeometry => "object_geometry",
+            OutputKind::ObjectPose => "object_pose",
+            OutputKind::PoseComparison => "pose_comparison",
+        }
+    }
+
+    /// Fields expected.toml may check for this output.
+    pub fn fields(self) -> &'static [&'static str] {
+        match self {
+            OutputKind::MaskComparison => &[
+                "centroid_dx",
+                "centroid_dy",
+                "centroid_distance",
+                "boundary_hausdorff",
+                "boundary_gap",
+                "non_overlap_pixels",
+                "overlap_pixels",
+            ],
+            OutputKind::ObjectGeometry => &[
+                "centroid_x",
+                "centroid_y",
+                "centroid_z",
+                "plane_inlier_ratio",
+                "plane_rmse",
+            ],
+            OutputKind::ObjectPose => &["position_x", "position_y", "position_z"],
+            OutputKind::PoseComparison => &["dx", "dy", "dz", "distance"],
+        }
+    }
+
+    fn from_name(name: &str) -> Option<OutputKind> {
+        OutputKind::ALL.into_iter().find(|k| k.name() == name)
+    }
+}
+
+/// Numeric fields of a summary, by their expected.toml name.
+trait Fields {
+    fn field(&self, name: &str) -> Option<f64>;
+}
+
+impl Fields for MaskComparisonSummary {
+    fn field(&self, name: &str) -> Option<f64> {
+        Some(match name {
+            "centroid_dx" => self.centroid_dx,
+            "centroid_dy" => self.centroid_dy,
+            "centroid_distance" => self.centroid_distance,
+            "boundary_hausdorff" => self.boundary_hausdorff,
+            "boundary_gap" => self.boundary_gap,
+            "non_overlap_pixels" => self.non_overlap_pixels as f64,
+            "overlap_pixels" => self.overlap_pixels as f64,
+            _ => return None,
+        })
+    }
+}
+
+impl Fields for ObjectGeometrySummary {
+    fn field(&self, name: &str) -> Option<f64> {
+        Some(match name {
+            "centroid_x" => self.centroid_x,
+            "centroid_y" => self.centroid_y,
+            "centroid_z" => self.centroid_z,
+            "plane_inlier_ratio" => self.plane_inlier_ratio,
+            "plane_rmse" => self.plane_rmse,
+            _ => return None,
+        })
+    }
+}
+
+impl Fields for ObjectPoseSummary {
+    fn field(&self, name: &str) -> Option<f64> {
+        Some(match name {
+            "position_x" => self.position_x,
+            "position_y" => self.position_y,
+            "position_z" => self.position_z,
+            _ => return None,
+        })
+    }
+}
+
+impl Fields for PoseComparisonSummary {
+    fn field(&self, name: &str) -> Option<f64> {
+        Some(match name {
+            "dx" => self.dx,
+            "dy" => self.dy,
+            "dz" => self.dz,
+            "distance" => self.distance,
+            _ => return None,
+        })
     }
 }
 
@@ -145,8 +234,48 @@ impl std::error::Error for ParseError {}
 
 impl Expected {
     /// Parse the text of expected.toml.
-    pub fn parse(_text: &str) -> Result<Expected, ParseError> {
-        unimplemented!()
+    pub fn parse(text: &str) -> Result<Expected, ParseError> {
+        let err = |m: String| Err(ParseError(m));
+        let table: toml::Table = text.parse().map_err(|e| ParseError(format!("{e}")))?;
+        let mut checks = Vec::new();
+        for (section, fields) in &table {
+            let Some(output) = OutputKind::from_name(section) else {
+                return err(format!("unknown section [{section}]"));
+            };
+            let Some(fields) = fields.as_table() else {
+                return err(format!("[{section}] must be a table"));
+            };
+            for (field, spec) in fields {
+                let at = format!("{section}.{field}");
+                if !output.fields().contains(&field.as_str()) {
+                    return err(format!("unknown field {at}"));
+                }
+                let Some(spec) = spec.as_table() else {
+                    return err(format!("{at} must be {{ value = <number>, tol = <number> }}"));
+                };
+                if let Some(key) = spec.keys().find(|k| *k != "value" && *k != "tol") {
+                    return err(format!("{at}: unknown key {key}"));
+                }
+                let number = |key: &str| match spec.get(key) {
+                    None => Err(ParseError(format!("{at}: missing {key}"))),
+                    Some(toml::Value::Float(f)) => Ok(*f),
+                    Some(toml::Value::Integer(i)) => Ok(*i as f64),
+                    Some(_) => Err(ParseError(format!("{at}: {key} must be a number"))),
+                };
+                let value = number("value")?;
+                let tol = number("tol")?;
+                if tol.is_nan() || tol < 0.0 {
+                    return err(format!("{at}: tol must be >= 0, got {tol}"));
+                }
+                checks.push(FieldCheck {
+                    output,
+                    field: field.clone(),
+                    value,
+                    tol,
+                });
+            }
+        }
+        Ok(Expected { checks })
     }
 }
 
@@ -181,12 +310,124 @@ pub enum Violation {
 }
 
 impl fmt::Display for Violation {
-    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        unimplemented!()
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Violation::Missing { output } => write!(f, "{output}: never received"),
+            Violation::RequestIdMismatch {
+                output,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "{output}: request_id {actual:?}, expected {expected:?}"
+            ),
+            Violation::Empty { output } => write!(f, "{output}: empty array"),
+            Violation::OutOfTolerance {
+                output,
+                index,
+                field,
+                actual,
+                expected,
+                tol,
+            } => write!(
+                f,
+                "{output}[{index}].{field} = {actual}, expected {expected} ± {tol}"
+            ),
+            Violation::NotANumber {
+                output,
+                index,
+                field,
+            } => write!(f, "{output}[{index}].{field} is NaN"),
+        }
     }
 }
 
 /// Compare what was collected with what was expected. Empty = pass.
-pub fn check(_collected: &Collected, _expected: &Expected) -> Vec<Violation> {
-    unimplemented!()
+pub fn check(collected: &Collected, expected: &Expected) -> Vec<Violation> {
+    let mut violations = Vec::new();
+    check_output(
+        OutputKind::MaskComparison,
+        &collected.mask_comparison,
+        collected,
+        expected,
+        &mut violations,
+    );
+    check_output(
+        OutputKind::ObjectGeometry,
+        &collected.object_geometry,
+        collected,
+        expected,
+        &mut violations,
+    );
+    check_output(
+        OutputKind::ObjectPose,
+        &collected.object_pose,
+        collected,
+        expected,
+        &mut violations,
+    );
+    check_output(
+        OutputKind::PoseComparison,
+        &collected.pose_comparison,
+        collected,
+        expected,
+        &mut violations,
+    );
+    violations
+}
+
+fn check_output<T: Fields>(
+    output: OutputKind,
+    received: &Option<Output<T>>,
+    collected: &Collected,
+    expected: &Expected,
+    violations: &mut Vec<Violation>,
+) {
+    let Some(received) = received else {
+        violations.push(Violation::Missing { output });
+        return;
+    };
+    if received.request_id != collected.request_id {
+        // Another request's values say nothing about this one.
+        violations.push(Violation::RequestIdMismatch {
+            output,
+            expected: collected.request_id.clone(),
+            actual: received.request_id.clone(),
+        });
+        return;
+    }
+    let checks: Vec<&FieldCheck> = expected
+        .checks
+        .iter()
+        .filter(|c| c.output == output)
+        .collect();
+    if checks.is_empty() {
+        return;
+    }
+    if received.items.is_empty() {
+        violations.push(Violation::Empty { output });
+        return;
+    }
+    for (index, item) in received.items.iter().enumerate() {
+        for c in &checks {
+            // Expected::parse only admits fields the summary has.
+            let actual = item.field(&c.field).unwrap_or(f64::NAN);
+            if actual.is_nan() {
+                violations.push(Violation::NotANumber {
+                    output,
+                    index,
+                    field: c.field.clone(),
+                });
+            } else if (actual - c.value).abs() > c.tol {
+                violations.push(Violation::OutOfTolerance {
+                    output,
+                    index,
+                    field: c.field.clone(),
+                    actual,
+                    expected: c.value,
+                    tol: c.tol,
+                });
+            }
+        }
+    }
 }
