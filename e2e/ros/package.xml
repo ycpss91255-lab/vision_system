@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>e2e_check</name>
+  <version>0.1.0</version>
+  <description>vision_system e2e checker: collects the four outputs of one request and compares them with expected.toml.</description>
+  <maintainer email="54975526+ycpss91255@users.noreply.github.com">cyc</maintainer>
+  <license>Apache-2.0</license>
+
+  <depend>vision_interfaces</depend>
+
+  <export>
+    <build_type>ament_cargo</build_type>
+  </export>
+</package>

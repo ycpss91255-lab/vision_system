@@ -91,6 +91,18 @@ class TestCiWorkflow(unittest.TestCase):
                             for l in self._gate()),
                         "a step of job `gate` must `run: just test`")
 
+    # `just test` builds the e2e image on a cold runner: base image pull,
+    # vision_interfaces colcon build, Rust dependency build (~40 s locally
+    # with the base image present; several minutes on a fresh runner).
+    MIN_GATE_TIMEOUT_MINUTES = 20
+
+    def test_gate_timeout_covers_a_cold_e2e_image_build(self):
+        values = [m.group(1) for l in self._gate()
+                  if (m := re.match(r"\s*timeout-minutes\s*:\s*(\d+)\s*$", l))]
+        self.assertEqual(len(values), 1,
+                         "job `gate` needs one integer `timeout-minutes:`")
+        self.assertGreaterEqual(int(values[0]), self.MIN_GATE_TIMEOUT_MINUTES)
+
 
 if __name__ == "__main__":
     unittest.main()
