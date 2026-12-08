@@ -26,13 +26,23 @@ vision 系統的**組裝 repo**：只描述系統由哪些模組組成，以及�
 
 ## 架構
 
+第一版資料流（[vision_system#1](https://github.com/ycpss91255-lab/vision_system/issues/1) D34、D36～D44）：
+
 ```
-相機 ─► vision_preprocess ─► vision_segmentation ─► 後端（seggpt…）─► vision_postprocess ─┬─► 2D 輸出
-                                                                                       └─► vision_depth ─► 3D 輸出（相機座標系）
-                     （由 pipeline_scheduler 依 config.toml 串接）
+realsense_ros2 ─► 彩色影像、對齊後的深度、相機內參（同一幀）
+                       │
+請求（兩組範例圖＋範例 mask）── 持續運行時沿用最近一次的範例
+                       │
+pipeline_scheduler ─┬─► seggpt-rs（範例 A）─► vision_segmentation（confidence gate）─┐
+                    └─► seggpt-rs（範例 B）─► vision_segmentation（confidence gate）─┤
+                                                                                   ├─► mask_compare ─► 2D 輸出（相差幾 pixel）
+                                                                                   └─► vision_depth ─► object_pose ─► pose_compare ─► 3D 輸出
 ```
 
-應用層：object_pose、pose_compare（D24）。視覺化：visualizer（D22）。對外介面：vision_interfaces（D23）。
+- `pipeline_scheduler` 依 `config.toml` 設定接線並指揮各步驟；資料直接在模組之間傳，不經過排程器（D44）。
+- 所有輸出帶同一個請求編號（D14）。
+- 分割後端是 [seggpt-rs](https://github.com/ycpss91255-lab/seggpt-rs)（D42）；`vision_segmentation` 第一版只有 confidence gate（D36）。
+- 應用層：mask_compare、object_pose、pose_compare（D24、D41）。視覺化：visualizer 訂閱輸出來畫，不是 pipeline 的步驟（D22、D43、D51）。對外介面：vision_interfaces（D23）。
 
 ## 狀態
 
