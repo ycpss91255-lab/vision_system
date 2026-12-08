@@ -23,8 +23,9 @@ COMPOSITION = frozenset({
 })
 
 KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]*_TAG$")
-SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
-SEMVER_ANYWHERE_RE = re.compile(r"\d+\.\d+\.\d+")
+# ASCII digits only, same as system_repo_template's `just release` check.
+SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+SEMVER_ANYWHERE_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
 
 def tag_key(repo: str) -> str:
@@ -48,3 +49,8 @@ def parse_env(path):
         key, value = line.split("=", 1)
         entries.append((n, key, value))
     return entries
+
+
+def env_keys(path):
+    """Set of keys defined in a versions/*.env file."""
+    return {k for _, k, _ in parse_env(path) if k}

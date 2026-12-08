@@ -18,10 +18,15 @@ DEPENDS = ("依賴 multi_run#41/#42、vision_interfaces#1、模組映像 "
            "ycpss91255-lab/vision_interfaces#1; module images, see #2)")
 
 
+# A just recipe named `up` (optionally with parameters), e.g. "up:" or
+# "up *args:"; not a variable assignment "up := ..." nor a recipe "up-x:".
+UP_RECIPE_RE = re.compile(r"^@?up(?:[ \t]+[^:\n]*)?:(?!=)", re.M)
+
+
 def has_up_recipe() -> bool:
     if not JUSTFILE.is_file():
         return False
-    return re.search(r"^up\b[^\n]*:", JUSTFILE.read_text(), re.M) is not None
+    return UP_RECIPE_RE.search(JUSTFILE.read_text()) is not None
 
 
 def missing_prerequisites(*, fixtures: bool = True):

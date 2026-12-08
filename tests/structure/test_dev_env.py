@@ -4,7 +4,7 @@ import collections
 import unittest
 
 from _composition import (
-    COMPOSITION, DEV_ENV, KEY_RE, SEMVER_RE, parse_env, tag_key,
+    COMPOSITION, DEV_ENV, KEY_RE, SEMVER_RE, env_keys, parse_env, tag_key,
 )
 
 
@@ -39,9 +39,8 @@ class TestDevEnvFormat(unittest.TestCase):
 class TestDevEnvMatchesComposition(unittest.TestCase):
     def test_key_set_equals_composition(self):
         self.assertTrue(DEV_ENV.is_file(), f"missing file: {DEV_ENV}")
-        keys = {k for _, k, _ in parse_env(DEV_ENV) if k}
         expected = {tag_key(r) for r in COMPOSITION}
-        self.assertEqual(keys, expected,
+        self.assertEqual(env_keys(DEV_ENV), expected,
                          "dev.env keys must equal keys derived from composition")
 
 

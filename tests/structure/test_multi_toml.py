@@ -11,7 +11,7 @@ import tomllib
 import unittest
 
 from _composition import (
-    COMPOSITION, DEV_ENV, MULTI_TOML, SEMVER_ANYWHERE_RE, parse_env, tag_key,
+    COMPOSITION, DEV_ENV, MULTI_TOML, SEMVER_ANYWHERE_RE, env_keys, tag_key,
 )
 
 
@@ -61,7 +61,7 @@ class TestMultiToml(unittest.TestCase):
 
     def test_versions_exist_in_dev_env(self):
         self.assertTrue(DEV_ENV.is_file(), f"missing file: {DEV_ENV}")
-        keys = {k for _, k, _ in parse_env(DEV_ENV) if k}
+        keys = env_keys(DEV_ENV)
         for name, inst in self._instances().items():
             with self.subTest(instance=name):
                 self.assertIn(inst.get("version"), keys)
