@@ -19,7 +19,9 @@ vision 系統的**組裝 repo**：只描述系統由哪些模組組成，以及�
 
 | 指令 | 內容 |
 |---|---|
-| `just test` | 結構測試：`versions/dev.env` 與 `.multi.toml` 的組成、鍵名、版本只寫在一個地方 |
+| `just test` | CI gate：`test-structure` 加上 `test-e2e-check` |
+| `just test-structure` | 結構測試：`versions/dev.env` 與 `.multi.toml` 的組成、鍵名、版本只寫在一個地方 |
+| `just test-e2e-check` | e2e 檢查程式（`e2e/`，Rust＋rclrs）的單元與 ROS 整合測試，在 `e2e/Dockerfile` 的映像裡跑 |
 | `just e2e` | 端對端驗收（#3 的四個關卡）；multi_run#41／#42、vision_interfaces#1 與各模組映像到齊前會維持失敗 |
 
 `versions/dev.env` 的 `0.0.0` 表示該模組尚未發版。`.multi.toml` 目前是草稿，欄位格式待 multi_run#41 決定。
