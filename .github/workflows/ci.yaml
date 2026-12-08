@@ -15,7 +15,8 @@ jobs:
   gate:
     name: gate
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # cold runner: pulls the e2e base image and builds the e2e image
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Install just
