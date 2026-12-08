@@ -124,3 +124,36 @@ fn a_non_numeric_value_is_an_error() {
 fn malformed_toml_is_an_error() {
     parse_err("[mask_comparison\ncentroid_distance = { value = 1.0, tol = 0.1 }\n");
 }
+
+/// Non-finite numbers are rejected: `tol = inf` would pass anything and a
+/// NaN bound passes nothing. The message names the section and the field.
+fn assert_non_finite_rejected(check: &str) {
+    let msg = parse_err(&format!("[pose_comparison]\ndistance = {check}\n"));
+    assert!(msg.contains("pose_comparison"), "{check}: {msg}");
+    assert!(msg.contains("distance"), "{check}: {msg}");
+}
+
+#[test]
+fn an_infinite_tol_is_an_error() {
+    assert_non_finite_rejected("{ value = 0.05, tol = inf }");
+}
+
+#[test]
+fn a_nan_tol_is_an_error() {
+    assert_non_finite_rejected("{ value = 0.05, tol = nan }");
+}
+
+#[test]
+fn an_infinite_value_is_an_error() {
+    assert_non_finite_rejected("{ value = inf, tol = 0.01 }");
+}
+
+#[test]
+fn a_negative_infinite_value_is_an_error() {
+    assert_non_finite_rejected("{ value = -inf, tol = 0.01 }");
+}
+
+#[test]
+fn a_nan_value_is_an_error() {
+    assert_non_finite_rejected("{ value = nan, tol = 0.01 }");
+}

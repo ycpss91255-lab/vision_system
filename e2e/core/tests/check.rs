@@ -185,3 +185,22 @@ fn output_kind_names_are_the_expected_toml_sections() {
         ]
     );
 }
+
+#[test]
+fn an_empty_request_id_is_a_violation() {
+    // Consistent but empty everywhere: only the empty id is wrong.
+    let c = Collected {
+        request_id: String::new(),
+        mask_comparison: out("", vec![mask(12.0, 340)]),
+        object_geometry: out("", vec![geometry()]),
+        object_pose: out("", vec![pose()]),
+        pose_comparison: out("", vec![pose_cmp(0.05)]),
+    };
+    assert_eq!(check(&c, &expected()), vec![Violation::EmptyRequestId]);
+}
+
+#[test]
+fn empty_request_id_message_names_request_id() {
+    let msg = Violation::EmptyRequestId.to_string();
+    assert!(msg.contains("request_id"), "{msg}");
+}

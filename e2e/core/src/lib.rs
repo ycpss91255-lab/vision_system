@@ -282,6 +282,8 @@ impl Expected {
 /// One way the collected outputs differ from what was expected.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Violation {
+    /// The collected request has an empty id: the scheduler always sets one.
+    EmptyRequestId,
     /// This output was never received.
     Missing { output: OutputKind },
     /// This output carries another request's id.
@@ -312,6 +314,7 @@ pub enum Violation {
 impl fmt::Display for Violation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Violation::EmptyRequestId => unimplemented!(),
             Violation::Missing { output } => write!(f, "{output}: never received"),
             Violation::RequestIdMismatch {
                 output,
