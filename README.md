@@ -15,11 +15,23 @@ vision 系統的**組裝 repo**：只描述系統由哪些模組組成，以及�
 
 整個系統的端對端驗證放在這裡；各模組只驗證自己的輸入與輸出（D18）。
 
-測試一律在 Docker 內執行（`python:3.12-slim`，只用標準函式庫）：
+`e2e/` 是 e2e 檢查程式 `e2e_check`：訂閱 pipeline 的四個輸出（mask_comparison、object_geometry、object_pose、pose_comparison），按 `header.request_id` 收齊同一個請求，再和 `expected.toml` 比對。`e2e/core` 是純 Rust 的比對邏輯，不依賴 ROS（D9）；`e2e/ros` 負責訂閱。topic 名稱都從命令列傳入。
+
+`expected.toml` 每個輸出一段，每個欄位寫成 `{ value, tol }`，通過條件是 `|實際值 - value| <= tol`，陣列裡每個元素都要通過；未知的段落、欄位或鍵都算錯誤：
+
+```toml
+[mask_comparison]
+centroid_distance = { value = 12.0, tol = 1.0 }
+
+[pose_comparison]
+distance = { value = 0.05, tol = 0.005 }
+```
+
+測試一律在 Docker 內執行：結構測試用 `python:3.12-slim`（只用標準函式庫），e2e 檢查程式用 `e2e/Dockerfile` 建的映像。
 
 | 指令 | 內容 |
 |---|---|
-| `just test` | CI gate：`test-structure` 加上 `test-e2e-check` |
+| `just test` | CI gate：`test-structure` 加上 `test-e2e-check`，也就是包含 e2e 檢查程式的測試 |
 | `just test-structure` | 結構測試：`versions/dev.env` 與 `.multi.toml` 的組成、鍵名、版本只寫在一個地方 |
 | `just test-e2e-check` | e2e 檢查程式（`e2e/`，Rust＋rclrs）的單元與 ROS 整合測試，在 `e2e/Dockerfile` 的映像裡跑 |
 | `just e2e` | 端對端驗收（#3 的四個關卡）；multi_run#41／#42、vision_interfaces#1 與各模組映像到齊前會維持失敗 |
