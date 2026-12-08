@@ -1,0 +1,24 @@
+# CI gate: `gate` is the only required check for the merge queue.
+# Once the ros_node-rs template is merged in, replace this with the template's CI.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install just
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+      # tests run inside Docker (the runner has docker)
+      - run: just test
