@@ -5,7 +5,12 @@
 #   the e2e sources (mounted read-only at /src/e2e, copied in by
 #   script/test.sh). No user layer: runs as root; ENTRYPOINT [] so ROS is
 #   sourced explicitly.
-FROM ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base
+# Shared rust-base image, pinned by digest: ros_node-rs has no release tag
+# yet, and main-rust-base moves with every merge to its main. Once a
+# release exists, switch to ros_node-rs:<tag>-rust-base. To update the pin:
+#   docker buildx imagetools inspect ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base
+# and copy the top-level (multi-arch index) Digest below.
+FROM ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base@sha256:cd90cf81536daa27aff6331cb735f2f40000ad889e7ec74af7f161f7aa157a35
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
