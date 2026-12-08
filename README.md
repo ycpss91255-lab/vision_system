@@ -15,6 +15,15 @@ vision 系統的**組裝 repo**：只描述系統由哪些模組組成，以及�
 
 整個系統的端對端驗證放在這裡；各模組只驗證自己的輸入與輸出（D18）。
 
+測試一律在 Docker 內執行（`python:3.12-slim`，只用標準函式庫）：
+
+| 指令 | 內容 |
+|---|---|
+| `just test` | 結構測試：`versions/dev.env` 與 `.multi.toml` 的組成、鍵名、版本只寫在一個地方 |
+| `just e2e` | 端對端驗收（#3 的四個關卡）；multi_run#41／#42、vision_interfaces#1 與各模組映像到齊前會維持失敗 |
+
+`versions/dev.env` 的 `0.0.0` 表示該模組尚未發版。`.multi.toml` 目前是草稿，欄位格式待 multi_run#41 決定。
+
 ## 架構
 
 第一版資料流（[vision_system#1](https://github.com/ycpss91255-lab/vision_system/issues/1) D34、D36～D44）：
