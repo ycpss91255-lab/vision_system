@@ -1,5 +1,3 @@
-//! Expected::parse(): the expected.toml format and its errors.
-
 mod common;
 
 use common::fc;
@@ -79,7 +77,6 @@ fn an_unknown_field_is_an_error_naming_it() {
 
 #[test]
 fn a_field_of_another_output_is_an_error() {
-    // `distance` belongs to pose_comparison, not mask_comparison.
     let msg = parse_err("[mask_comparison]\ndistance = { value = 1.0, tol = 0.1 }\n");
     assert!(msg.contains("distance"), "{msg}");
 }
@@ -125,8 +122,6 @@ fn malformed_toml_is_an_error() {
     parse_err("[mask_comparison\ncentroid_distance = { value = 1.0, tol = 0.1 }\n");
 }
 
-/// Non-finite numbers are rejected: `tol = inf` would pass anything and a
-/// NaN bound passes nothing. The message names the section and the field.
 fn assert_non_finite_rejected(check: &str) {
     let msg = parse_err(&format!("[pose_comparison]\ndistance = {check}\n"));
     assert!(msg.contains("pose_comparison"), "{check}: {msg}");

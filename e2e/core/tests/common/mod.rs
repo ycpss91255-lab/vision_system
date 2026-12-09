@@ -1,4 +1,3 @@
-//! Known-answer fixtures shared by the core tests.
 #![allow(dead_code)]
 
 use e2e_core::*;
@@ -54,7 +53,6 @@ pub fn out<T>(request_id: &str, items: Vec<T>) -> Option<Output<T>> {
     })
 }
 
-/// All four outputs of request "r1", every value inside `expected()`.
 pub fn collected_ok() -> Collected {
     Collected {
         request_id: "r1".into(),
@@ -74,7 +72,6 @@ pub fn fc(output: OutputKind, field: &str, value: f64, tol: f64) -> FieldCheck {
     }
 }
 
-/// centroid_distance 12±1, non_overlap_pixels 340±10, distance 0.05±0.005.
 pub fn expected() -> Expected {
     Expected {
         checks: vec![
