@@ -325,6 +325,10 @@ class TestDetectors(unittest.TestCase):
         self.assertEqual(comment_lines(text, "dockerfile"), [2])
         self.assertEqual(comment_lines(text, "shell"), [1, 2])
 
+    def test_dockerfile_syntax_directive_only_on_first_line(self):
+        text = "FROM x\n# syntax=docker/dockerfile:1\n"
+        self.assertEqual(comment_lines(text, "dockerfile"), [2])
+
     def test_spdx_line_allowed(self):
         rust = "// SPDX-License-Identifier: Apache-2.0\n// note\nfn f() {}\n"
         self.assertEqual(comment_lines(rust, "rust"), [2])
