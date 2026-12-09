@@ -1,9 +1,3 @@
-""".github/workflows/ci.yaml: the `gate` check required by the merge queue.
-
-python:3.12-slim has no YAML parser, so this checks the file line by line
-using indentation. It expects ordinary block-style YAML.
-"""
-
 import re
 import unittest
 
@@ -17,8 +11,6 @@ def _indent(line):
 
 
 def _children(lines, parent_re, indent=0):
-    """Return {key: body_lines} for the mapping under the first line at
-    `indent` matching `parent_re`. Body lines keep their original text."""
     start = None
     for i, line in enumerate(lines):
         if _indent(line) == indent and re.match(parent_re, line.strip()):
@@ -91,9 +83,6 @@ class TestCiWorkflow(unittest.TestCase):
                             for l in self._gate()),
                         "a step of job `gate` must `run: just test`")
 
-    # `just test` builds the e2e image on a cold runner: base image pull,
-    # vision_interfaces colcon build, Rust dependency build (~40 s locally
-    # with the base image present; several minutes on a fresh runner).
     MIN_GATE_TIMEOUT_MINUTES = 20
 
     def test_gate_timeout_covers_a_cold_e2e_image_build(self):

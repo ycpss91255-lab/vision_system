@@ -1,12 +1,3 @@
-""".multi.toml: which modules the system is made of (D33).
-
-Shape follows ycpss91255-lab/multi_run#26:
-
-    [groups.vision.<instance>]
-    repo = "<repo name>"
-    version = "<KEY in versions/*.env>"
-"""
-
 import re
 import tomllib
 import unittest
