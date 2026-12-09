@@ -11,7 +11,7 @@ test: test-structure test-e2e-check
 # structure tests: versions/dev.env and .multi.toml (python:3.12-slim, stdlib only)
 test-structure: (_unittest "tests/structure")
 
-# e2e checker (e2e/): Rust unit + ROS integration tests in the e2e image
+# e2e checker (e2e/): Rust unit + ROS integration tests, rustfmt and clippy, in the e2e image
 test-e2e-check: e2e-check-image
     docker run --rm -v "$PWD/e2e":/src/e2e:ro {{e2e_image}}
 
