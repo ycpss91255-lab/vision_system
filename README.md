@@ -55,7 +55,12 @@ e2e_check --expected <expected.toml> --timeout-secs <n>
 | `just test-e2e-check` | e2e 檢查程式（`e2e/`，Rust＋rclrs）的單元與 ROS 整合測試，在 `e2e/Dockerfile` 的映像裡跑 |
 | `just e2e` | 端對端驗收（#3 的四個關卡）；multi_run#41／#42、vision_interfaces#1 與各模組映像到齊前會維持失敗 |
 
-`versions/dev.env` 的 `0.0.0` 表示該模組尚未發版。`.multi.toml` 目前是草稿，欄位格式待 multi_run#41 決定。
+`versions/dev.env` 的 `0.0.0` 表示該模組尚未發版。`.multi.toml` 目前是草稿（vision_system#3），欄位格式待 multi_run#41 決定：
+
+- `version` 填 `versions/*.env` 的鍵名，版本值只寫在 `versions/*.env`。
+- 執行設定（GPU、/dev、privileged）待 multi_run#42 決定，目前不寫。
+- 組成依 multi_run#40 的表格。seggpt-rs 目前一份實例，範例 A/B 要不要兩份待 pipeline_scheduler#2 決定；vision_preprocess 是否在第一版待確認（vision_system#1 與 #3 不一致）。
+- uid 由 multi_run 產生，不手寫。
 
 ## 架構
 
