@@ -13,6 +13,7 @@ EXCLUDED_DIRS = frozenset({
 
 SPDX_MARKER = "SPDX-License-Identifier"
 DOCKER_SYNTAX_RE = re.compile(r"^#\s*syntax\s*=")
+SHELL_OPERATORS = frozenset(";|&()")
 
 
 def kind_of(path):
@@ -186,7 +187,8 @@ def hash_comments(text, kind):
                 continue
             prev = raw[i - 1] if i > 0 else " "
             if ch == "#":
-                if kind == "toml" or prev.isspace():
+                if (kind == "toml" or prev.isspace()
+                        or (kind == "shell" and prev in SHELL_OPERATORS)):
                     lines.add(row)
                     break
                 i += 1
