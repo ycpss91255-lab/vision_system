@@ -17,7 +17,7 @@ vision 系統的**組裝 repo**：只描述系統由哪些模組組成，以及�
 
 `e2e/` 是 e2e 檢查程式 `e2e_check`：訂閱 pipeline 的四個輸出（mask_comparison、object_geometry、object_pose、pose_comparison），按 `header.request_id` 收齊同一個請求，再和 `expected.toml` 比對。`e2e/core` 是純 Rust 的比對邏輯，不依賴 ROS（D9）；`e2e/ros` 負責訂閱。topic 名稱都從命令列傳入。
 
-`expected.toml` 每個輸出一段，每個欄位寫成 `{ value, tol }`，通過條件是 `|實際值 - value| <= tol`，陣列裡每個元素都要通過；未知的段落、欄位或鍵都算錯誤：
+`expected.toml` 每個輸出一段，每個欄位寫成 `{ value, tol }`，`value` 與 `tol` 都必須是有限數、`tol` 不可為負，通過條件是 `|實際值 - value| <= tol`，陣列裡每個元素都要通過；未知的段落、欄位或鍵都算錯誤：
 
 ```toml
 [mask_comparison]
