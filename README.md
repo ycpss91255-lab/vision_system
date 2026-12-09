@@ -27,6 +27,25 @@ centroid_distance = { value = 12.0, tol = 1.0 }
 distance = { value = 0.05, tol = 0.005 }
 ```
 
+段落是 `mask_comparison`、`object_geometry`、`object_pose`、`pose_comparison`，欄位是該輸出摘要的數值欄位（不含 prompt 名稱）。單位：mask_comparison 是 pixel（NaN 或 -1 表示沒算），其他三個是相機座標系的公尺；pose_comparison 是量測值減目標值。
+
+比對規則：
+
+- 請求編號從收到的訊息讀，由排程器產生，檢查程式不自己產生。編號是空字串直接判錯，因為沒有東西能把輸出綁到同一個請求。
+- 某個輸出沒收到、帶的是別的請求編號（不再比對它的值）、或 `expected.toml` 有檢查它但陣列是空的，都算錯。
+- 檢查到的欄位是 NaN 算錯。
+
+收集方式：四個 topic 都用 reliable、volatile、keep last 10 的 QoS（處理階段之間的 node-spec QoS）；同一個請求的同一個輸出只留第一則。逾時時回報收到最多輸出的請求（同數取編號最小的），列出它缺的輸出和 topic。
+
+```text
+e2e_check --expected <expected.toml> --timeout-secs <n>
+  --mask-comparison-topic <t> --object-geometry-topic <t>
+  --object-pose-topic <t> --pose-comparison-topic <t>
+  [--ros-args ...]
+```
+
+每個選項都必填；`--ros-args` 之後交給 ROS。結束碼：0 通過，1 有違規、逾時或 ROS 錯誤，2 參數或 `expected.toml` 錯誤。
+
 測試一律在 Docker 內執行：結構測試用 `python:3.12-slim`（只用標準函式庫），e2e 檢查程式用 `e2e/Dockerfile` 建的映像。
 
 | 指令 | 內容 |

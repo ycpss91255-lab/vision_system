@@ -1,24 +1,14 @@
-//! e2e checker core (#3): what the pipeline produced for one request,
-//! what it should have produced (expected.toml), and the comparison.
-//! Pure Rust, no ROS (D9): the ROS side converts messages into these types.
-
 use std::fmt;
 
-/// The four pipeline outputs the checker waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum OutputKind {
-    /// 2D line: vision_interfaces/MaskComparisonArray.
     MaskComparison,
-    /// 3D line: vision_interfaces/ObjectGeometryArray.
     ObjectGeometry,
-    /// 3D line: vision_interfaces/ObjectPoseArray.
     ObjectPose,
-    /// 3D line: vision_interfaces/PoseComparisonArray.
     PoseComparison,
 }
 
 impl OutputKind {
-    /// Every output, in pipeline order.
     pub const ALL: [OutputKind; 4] = [
         OutputKind::MaskComparison,
         OutputKind::ObjectGeometry,
@@ -26,7 +16,6 @@ impl OutputKind {
         OutputKind::PoseComparison,
     ];
 
-    /// Section name in expected.toml (`mask_comparison`, ...).
     pub fn name(self) -> &'static str {
         match self {
             OutputKind::MaskComparison => "mask_comparison",
@@ -36,7 +25,6 @@ impl OutputKind {
         }
     }
 
-    /// Fields expected.toml may check for this output.
     pub fn fields(self) -> &'static [&'static str] {
         match self {
             OutputKind::MaskComparison => &[
@@ -65,7 +53,6 @@ impl OutputKind {
     }
 }
 
-/// Numeric fields of a summary, by their expected.toml name.
 trait Fields {
     fn field(&self, name: &str) -> Option<f64>;
 }
@@ -127,7 +114,6 @@ impl fmt::Display for OutputKind {
     }
 }
 
-/// One MaskComparison (pixel units; NaN / -1 = not computed).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MaskComparisonSummary {
     pub prompt_name_a: String,
@@ -141,7 +127,6 @@ pub struct MaskComparisonSummary {
     pub overlap_pixels: i64,
 }
 
-/// One ObjectGeometry (camera frame, metres).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectGeometrySummary {
     pub prompt_name: String,
@@ -152,7 +137,6 @@ pub struct ObjectGeometrySummary {
     pub plane_rmse: f64,
 }
 
-/// One ObjectPose (camera frame, metres).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectPoseSummary {
     pub prompt_name: String,
@@ -161,7 +145,6 @@ pub struct ObjectPoseSummary {
     pub position_z: f64,
 }
 
-/// One PoseComparison: measured minus target (camera frame, metres).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PoseComparisonSummary {
     pub prompt_name: String,
@@ -171,16 +154,12 @@ pub struct PoseComparisonSummary {
     pub distance: f64,
 }
 
-/// One received array message: its `header.request_id` and its elements.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Output<T> {
     pub request_id: String,
     pub items: Vec<T>,
 }
 
-/// What the checker collected for one request. `request_id` is the id it
-/// collected for (read from the received messages, never generated here);
-/// `None` means that output never arrived.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Collected {
     pub request_id: String,
@@ -190,37 +169,19 @@ pub struct Collected {
     pub pose_comparison: Option<Output<PoseComparisonSummary>>,
 }
 
-/// One expected value: `|actual - value| <= tol`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FieldCheck {
     pub output: OutputKind,
-    /// Field name as in expected.toml, e.g. `centroid_distance`.
     pub field: String,
     pub value: f64,
     pub tol: f64,
 }
 
-/// Parsed expected.toml. Format (every key optional, unknown ones rejected):
-///
-/// ```toml
-/// [mask_comparison]
-/// centroid_distance = { value = 12.0, tol = 1.0 }
-/// non_overlap_pixels = { value = 340, tol = 10 }
-///
-/// [pose_comparison]
-/// distance = { value = 0.05, tol = 0.005 }
-/// ```
-///
-/// Sections: `mask_comparison`, `object_geometry`, `object_pose`,
-/// `pose_comparison`; the fields of each are those of its summary struct
-/// (prompt names excluded). A check applies to every element of the array.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Expected {
     pub checks: Vec<FieldCheck>,
 }
 
-/// expected.toml could not be used; the message names the offending
-/// section / field.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParseError(pub String);
 
@@ -233,7 +194,6 @@ impl fmt::Display for ParseError {
 impl std::error::Error for ParseError {}
 
 impl Expected {
-    /// Parse the text of expected.toml.
     pub fn parse(text: &str) -> Result<Expected, ParseError> {
         let err = |m: String| Err(ParseError(m));
         let table: toml::Table = text.parse().map_err(|e| ParseError(format!("{e}")))?;
@@ -284,22 +244,20 @@ impl Expected {
     }
 }
 
-/// One way the collected outputs differ from what was expected.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Violation {
-    /// The collected request has an empty id: the scheduler always sets one.
     EmptyRequestId,
-    /// This output was never received.
-    Missing { output: OutputKind },
-    /// This output carries another request's id.
+    Missing {
+        output: OutputKind,
+    },
     RequestIdMismatch {
         output: OutputKind,
         expected: String,
         actual: String,
     },
-    /// expected.toml checks this output but its array is empty.
-    Empty { output: OutputKind },
-    /// Element `index` of the array is outside `value ± tol`.
+    Empty {
+        output: OutputKind,
+    },
     OutOfTolerance {
         output: OutputKind,
         index: usize,
@@ -308,7 +266,6 @@ pub enum Violation {
         expected: f64,
         tol: f64,
     },
-    /// Element `index` has NaN in a checked field.
     NotANumber {
         output: OutputKind,
         index: usize,
@@ -347,10 +304,8 @@ impl fmt::Display for Violation {
     }
 }
 
-/// Compare what was collected with what was expected. Empty = pass.
 pub fn check(collected: &Collected, expected: &Expected) -> Vec<Violation> {
     if collected.request_id.is_empty() {
-        // Without an id nothing ties the outputs to one request.
         return vec![Violation::EmptyRequestId];
     }
     let mut violations = Vec::new();
@@ -397,7 +352,6 @@ fn check_output<T: Fields>(
         return;
     };
     if received.request_id != collected.request_id {
-        // Another request's values say nothing about this one.
         violations.push(Violation::RequestIdMismatch {
             output,
             expected: collected.request_id.clone(),
@@ -419,7 +373,6 @@ fn check_output<T: Fields>(
     }
     for (index, item) in received.items.iter().enumerate() {
         for c in &checks {
-            // Expected::parse only admits fields the summary has.
             let actual = item.field(&c.field).unwrap_or(f64::NAN);
             if actual.is_nan() {
                 violations.push(Violation::NotANumber {
