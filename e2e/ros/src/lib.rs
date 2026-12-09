@@ -154,7 +154,9 @@ pub fn collect(
         .create_subscription(
             topics.mask_comparison.as_str().qos(qos()),
             move |msg: MaskComparisonArray| {
-                store(&p, convert::mask_comparison(&msg), |c| &mut c.mask_comparison)
+                store(&p, convert::mask_comparison(&msg), |c| {
+                    &mut c.mask_comparison
+                })
             },
         )
         .map_err(CollectError::Ros)?;
@@ -163,7 +165,9 @@ pub fn collect(
         .create_subscription(
             topics.object_geometry.as_str().qos(qos()),
             move |msg: ObjectGeometryArray| {
-                store(&p, convert::object_geometry(&msg), |c| &mut c.object_geometry)
+                store(&p, convert::object_geometry(&msg), |c| {
+                    &mut c.object_geometry
+                })
             },
         )
         .map_err(CollectError::Ros)?;
@@ -181,7 +185,9 @@ pub fn collect(
         .create_subscription(
             topics.pose_comparison.as_str().qos(qos()),
             move |msg: PoseComparisonArray| {
-                store(&p, convert::pose_comparison(&msg), |c| &mut c.pose_comparison)
+                store(&p, convert::pose_comparison(&msg), |c| {
+                    &mut c.pose_comparison
+                })
             },
         )
         .map_err(CollectError::Ros)?;
@@ -358,9 +364,9 @@ pub mod cli {
             match option.as_str() {
                 "--expected" => expected = Some(PathBuf::from(value)),
                 "--timeout-secs" => {
-                    let secs: u64 = value
-                        .parse()
-                        .map_err(|_| format!("--timeout-secs: not a number of seconds: {value:?}"))?;
+                    let secs: u64 = value.parse().map_err(|_| {
+                        format!("--timeout-secs: not a number of seconds: {value:?}")
+                    })?;
                     timeout = Some(Duration::from_secs(secs));
                 }
                 other => match TOPIC_OPTIONS.iter().position(|o| *o == other) {

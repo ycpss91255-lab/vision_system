@@ -251,7 +251,9 @@ impl Expected {
                     return err(format!("unknown field {at}"));
                 }
                 let Some(spec) = spec.as_table() else {
-                    return err(format!("{at} must be {{ value = <number>, tol = <number> }}"));
+                    return err(format!(
+                        "{at} must be {{ value = <number>, tol = <number> }}"
+                    ));
                 };
                 if let Some(key) = spec.keys().find(|k| *k != "value" && *k != "tol") {
                     return err(format!("{at}: unknown key {key}"));
@@ -323,10 +325,7 @@ impl fmt::Display for Violation {
                 output,
                 expected,
                 actual,
-            } => write!(
-                f,
-                "{output}: request_id {actual:?}, expected {expected:?}"
-            ),
+            } => write!(f, "{output}: request_id {actual:?}, expected {expected:?}"),
             Violation::Empty { output } => write!(f, "{output}: empty array"),
             Violation::OutOfTolerance {
                 output,
