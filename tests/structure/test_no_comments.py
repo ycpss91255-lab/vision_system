@@ -232,17 +232,18 @@ def raw_comment_lines(text, kind):
     return hash_comments(text, kind)
 
 
-def allowed(raw, kind):
+def allowed(raw, kind, row):
     if SPDX_MARKER in raw:
         return True
-    return kind == "dockerfile" and DOCKER_SYNTAX_RE.match(raw) is not None
+    return (kind == "dockerfile" and row == 1
+            and DOCKER_SYNTAX_RE.match(raw) is not None)
 
 
 def comment_lines(text, kind):
     source = text.splitlines()
     return [
         row for row in raw_comment_lines(text, kind)
-        if not allowed(source[row - 1], kind)
+        if not allowed(source[row - 1], kind, row)
     ]
 
 
