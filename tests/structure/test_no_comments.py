@@ -286,6 +286,10 @@ class TestDetectors(unittest.TestCase):
         )
         self.assertEqual(hash_comments(text, "shell"), [2, 4, 5])
 
+    def test_shell_comment_after_operator(self):
+        text = "a;# x\nb |# x\n(# x\n)\nc &&# x\n"
+        self.assertEqual(hash_comments(text, "shell"), [1, 2, 3, 5])
+
     def test_yaml_comments(self):
         text = (
             "a: b # c\n"
