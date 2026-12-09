@@ -1,6 +1,7 @@
 import ast
 import io
 import pathlib
+import re
 import tokenize
 import unittest
 
@@ -10,8 +11,8 @@ EXCLUDED_DIRS = frozenset({
     ".git", ".worktrees", ".claude", "target", "__pycache__", "node_modules",
 })
 
-DRAFT_FILE = ".multi.toml"
-DRAFT_MARKERS = ("草稿", "multi_run#41")
+SPDX_MARKER = "SPDX-License-Identifier"
+DOCKER_SYNTAX_RE = re.compile(r"^#\s*syntax\s*=")
 
 
 def kind_of(path):
@@ -26,10 +27,14 @@ def kind_of(path):
         return "yaml"
     if path.suffix == ".sh":
         return "shell"
+    if path.suffix == ".env":
+        return "shell"
     if name == "justfile":
         return "shell"
     if name == "Dockerfile" or name.startswith("Dockerfile."):
-        return "shell"
+        return "dockerfile"
+    if name in (".gitignore", ".dockerignore"):
+        return "ignore"
     return None
 
 
@@ -206,25 +211,37 @@ def hash_comments(text, kind):
     return sorted(lines)
 
 
-def comment_lines(text, kind):
+def ignore_comments(text):
+    return [
+        row for row, raw in enumerate(text.splitlines(), start=1)
+        if raw.startswith("#")
+    ]
+
+
+def raw_comment_lines(text, kind):
     if kind == "python":
         return python_comments(text)
     if kind == "rust":
         return rust_comments(text)
+    if kind == "ignore":
+        return ignore_comments(text)
+    if kind == "dockerfile":
+        return hash_comments(text, "shell")
     return hash_comments(text, kind)
 
 
-def draft_marker_allowed(rel, text, lines):
-    if rel != DRAFT_FILE:
-        return lines
+def allowed(raw, kind):
+    if SPDX_MARKER in raw:
+        return True
+    return kind == "dockerfile" and DOCKER_SYNTAX_RE.match(raw) is not None
+
+
+def comment_lines(text, kind):
     source = text.splitlines()
-    markers = [
-        row for row in lines
-        if all(marker in source[row - 1] for marker in DRAFT_MARKERS)
+    return [
+        row for row in raw_comment_lines(text, kind)
+        if not allowed(source[row - 1], kind)
     ]
-    if not markers:
-        return lines
-    return [row for row in lines if row != markers[0]]
 
 
 class TestDetectors(unittest.TestCase):
@@ -289,11 +306,28 @@ class TestDetectors(unittest.TestCase):
         )
         self.assertEqual(hash_comments(text, "toml"), [1, 3])
 
-    def test_draft_marker_line_only(self):
-        text = "# 草稿：待 multi_run#41 決定\n# other\nx = 1\n"
-        lines = hash_comments(text, "toml")
-        self.assertEqual(draft_marker_allowed(DRAFT_FILE, text, lines), [2])
-        self.assertEqual(draft_marker_allowed("other.toml", text, lines), [1, 2])
+    def test_toml_draft_marker_is_a_comment(self):
+        text = "# 草稿：待 multi_run#41 決定\nx = 1\n"
+        self.assertEqual(comment_lines(text, "toml"), [1])
+
+    def test_shellcheck_directive_is_a_comment(self):
+        text = "#!/bin/sh\n# shellcheck disable=SC1091\n. ./x\n"
+        self.assertEqual(comment_lines(text, "shell"), [2])
+
+    def test_dockerfile_syntax_directive_allowed(self):
+        text = "# syntax=docker/dockerfile:1\n# note\nFROM x\n"
+        self.assertEqual(comment_lines(text, "dockerfile"), [2])
+        self.assertEqual(comment_lines(text, "shell"), [1, 2])
+
+    def test_spdx_line_allowed(self):
+        rust = "// SPDX-License-Identifier: Apache-2.0\n// note\nfn f() {}\n"
+        self.assertEqual(comment_lines(rust, "rust"), [2])
+        python = "# SPDX-License-Identifier: Apache-2.0\n# note\n"
+        self.assertEqual(comment_lines(python, "python"), [2])
+
+    def test_ignore_file_comments(self):
+        text = "# head\ntarget/\n\\#literal\na#b\n"
+        self.assertEqual(comment_lines(text, "ignore"), [1])
 
 
 class TestNoComments(unittest.TestCase):
@@ -301,8 +335,11 @@ class TestNoComments(unittest.TestCase):
         rels = {rel for rel, _, _ in source_files()}
         for expected in ("justfile", "e2e/Dockerfile", "e2e/core/src/lib.rs",
                          ".github/workflows/ci.yaml", ".multi.toml",
+                         ".gitignore", "e2e/.gitignore", "e2e/.dockerignore",
+                         "versions/dev.env", "e2e/Cargo.toml",
                          "tests/structure/test_no_comments.py"):
             self.assertIn(expected, rels)
+        self.assertNotIn("e2e/Cargo.lock", rels)
         self.assertFalse(any(rel.startswith("e2e/target/") for rel in rels))
 
     def test_sources_have_no_comments(self):
@@ -310,7 +347,6 @@ class TestNoComments(unittest.TestCase):
         for rel, kind, path in source_files():
             text = path.read_text(encoding="utf-8")
             lines = comment_lines(text, kind)
-            lines = draft_marker_allowed(rel, text, lines)
             offenders.extend(f"{rel}:{row}" for row in lines)
         self.assertEqual(
             offenders, [],
