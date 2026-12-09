@@ -35,7 +35,7 @@ distance = { value = 0.05, tol = 0.005 }
 - 某個輸出沒收到、帶的是別的請求編號（不再比對它的值）、或 `expected.toml` 有檢查它但陣列是空的，都算錯。
 - 檢查到的欄位是 NaN 算錯。
 
-收集方式：四個 topic 都用 reliable、volatile、keep last 10 的 QoS（處理階段之間的 node-spec QoS）；同一個請求的同一個輸出只留第一則。逾時時回報收到最多輸出的請求（同數取編號最小的），列出它缺的輸出和 topic。
+收集方式：四個 topic 都用 reliable、volatile、keep last 10 的 QoS（處理階段之間的 node-spec QoS）；同一個請求的同一個輸出只留第一則。逾時時回報收到最多輸出的請求（同數取編號依字串排序最前的），列出它缺的輸出和 topic；完全沒收到時不帶編號，列出全部四個輸出。
 
 ```text
 e2e_check --expected <expected.toml> --timeout-secs <n>
