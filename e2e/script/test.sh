@@ -8,7 +8,9 @@ rm -rf "${ws}/src/e2e"
 cp -R "${src}" "${ws}/src/e2e"
 
 set +u
+# shellcheck disable=SC1091
 source /opt/ros/humble/setup.bash
+# shellcheck disable=SC1091
 source "${ws}/install/setup.bash"
 set -u
 
