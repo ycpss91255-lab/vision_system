@@ -6,7 +6,11 @@ pub use e2e_core;
 pub use rclrs;
 
 use e2e_core::{Collected, Output, OutputKind};
-use rclrs::{Executor, IntoPrimitiveOptions, Node, QoSProfile, SpinOptions};
+use rclrs::{
+    Executor, IntoPrimitiveOptions, Node, Promise, QoSProfile, RclrsError, SpinOptions,
+    Subscription,
+};
+use ros_env::pipeline_scheduler_msgs::srv::{Run, Run_Request, Run_Response};
 use ros_env::vision_interfaces::msg::{
     MaskComparisonArray, ObjectGeometryArray, ObjectPoseArray, PoseComparisonArray,
 };
@@ -69,8 +73,22 @@ pub enum RunError {
 }
 
 impl fmt::Display for RunError {
-    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        unimplemented!()
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RunError::Unmatched { missing } => {
+                write!(f, "no publisher matched:")?;
+                for (kind, topic) in missing {
+                    write!(f, " {kind} ({topic})")?;
+                }
+                Ok(())
+            }
+            RunError::ServiceUnavailable { service } => {
+                write!(f, "Run service {service} unavailable")
+            }
+            RunError::Rejected { reason } => write!(f, "Run request rejected: {reason}"),
+            RunError::Collect(e) => write!(f, "{e}"),
+            RunError::Ros(e) => write!(f, "ROS: {e}"),
+        }
     }
 }
 
@@ -82,14 +100,77 @@ pub struct RunTarget {
     pub pipeline: String,
 }
 
+const RUN_OUTPUTS: [&str; 4] = [
+    "mask_comparison",
+    "object_geometry",
+    "object_pose",
+    "pose_comparison",
+];
+
 pub fn run_and_collect(
-    _executor: &mut Executor,
-    _node: &Node,
-    _topics: &Topics,
-    _target: &RunTarget,
-    _timeout: Duration,
+    executor: &mut Executor,
+    node: &Node,
+    topics: &Topics,
+    target: &RunTarget,
+    timeout: Duration,
 ) -> Result<Collected, RunError> {
-    unimplemented!()
+    let deadline = Instant::now() + timeout;
+    let pending = new_pending("");
+    let _subscriptions = subscribe(node, topics, &pending).map_err(RunError::Ros)?;
+
+    loop {
+        let mut unmatched = Vec::new();
+        for kind in OutputKind::ALL {
+            let topic = topics.get(kind);
+            if node.count_publishers(topic).map_err(RunError::Ros)? == 0 {
+                unmatched.push((kind, topic.to_string()));
+            }
+        }
+        if unmatched.is_empty() {
+            break;
+        }
+        if !spin_slice(executor, deadline).map_err(RunError::Ros)? {
+            return Err(RunError::Unmatched { missing: unmatched });
+        }
+    }
+
+    let unavailable = || RunError::ServiceUnavailable {
+        service: target.service.clone(),
+    };
+    let client = node
+        .create_client::<Run>(target.service.as_str())
+        .map_err(RunError::Ros)?;
+    while !client.service_is_ready().map_err(RunError::Ros)? {
+        if !spin_slice(executor, deadline).map_err(RunError::Ros)? {
+            return Err(unavailable());
+        }
+    }
+
+    let request = Run_Request {
+        pipeline: target.pipeline.clone(),
+        outputs: RUN_OUTPUTS.iter().map(|o| o.to_string()).collect(),
+        deadline_ms: 0,
+        params: Vec::new(),
+    };
+    let mut promise: Promise<Run_Response> = client.call(request).map_err(RunError::Ros)?;
+    let response = loop {
+        match promise.try_recv() {
+            Ok(Some(response)) => break response,
+            Ok(None) => {}
+            Err(_) => return Err(unavailable()),
+        }
+        if !spin_slice(executor, deadline).map_err(RunError::Ros)? {
+            return Err(unavailable());
+        }
+    };
+    if !response.accepted {
+        return Err(RunError::Rejected {
+            reason: response.reason,
+        });
+    }
+
+    *pending.lock().unwrap() = empty_collected(&response.request_id);
+    wait(executor, topics, &pending, deadline).map_err(RunError::Collect)
 }
 
 const QUEUE_DEPTH: u32 = 10;
@@ -143,65 +224,83 @@ fn store<T>(
 
 const SPIN_SLICE: Duration = Duration::from_millis(50);
 
-pub fn collect(
-    executor: &mut Executor,
-    node: &Node,
-    topics: &Topics,
-    request_id: &str,
-    timeout: Duration,
-) -> Result<Collected, CollectError> {
-    let pending: Pending = Arc::new(Mutex::new(Collected {
+fn empty_collected(request_id: &str) -> Collected {
+    Collected {
         request_id: request_id.to_string(),
         mask_comparison: None,
         object_geometry: None,
         object_pose: None,
         pose_comparison: None,
-    }));
+    }
+}
 
-    let p = pending.clone();
-    let _mask = node
-        .create_subscription(
-            topics.mask_comparison.as_str().qos(qos()),
-            move |msg: MaskComparisonArray| {
-                store(&p, convert::mask_comparison(&msg), |c| {
-                    &mut c.mask_comparison
-                })
-            },
-        )
-        .map_err(CollectError::Ros)?;
-    let p = pending.clone();
-    let _geometry = node
-        .create_subscription(
-            topics.object_geometry.as_str().qos(qos()),
-            move |msg: ObjectGeometryArray| {
-                store(&p, convert::object_geometry(&msg), |c| {
-                    &mut c.object_geometry
-                })
-            },
-        )
-        .map_err(CollectError::Ros)?;
-    let p = pending.clone();
-    let _pose = node
-        .create_subscription(
-            topics.object_pose.as_str().qos(qos()),
-            move |msg: ObjectPoseArray| {
-                store(&p, convert::object_pose(&msg), |c| &mut c.object_pose)
-            },
-        )
-        .map_err(CollectError::Ros)?;
-    let p = pending.clone();
-    let _pose_cmp = node
-        .create_subscription(
-            topics.pose_comparison.as_str().qos(qos()),
-            move |msg: PoseComparisonArray| {
-                store(&p, convert::pose_comparison(&msg), |c| {
-                    &mut c.pose_comparison
-                })
-            },
-        )
-        .map_err(CollectError::Ros)?;
+fn new_pending(request_id: &str) -> Pending {
+    Arc::new(Mutex::new(empty_collected(request_id)))
+}
 
-    let deadline = Instant::now() + timeout;
+type Subscriptions = (
+    Subscription<MaskComparisonArray>,
+    Subscription<ObjectGeometryArray>,
+    Subscription<ObjectPoseArray>,
+    Subscription<PoseComparisonArray>,
+);
+
+fn subscribe(node: &Node, topics: &Topics, pending: &Pending) -> Result<Subscriptions, RclrsError> {
+    let p = pending.clone();
+    let mask = node.create_subscription(
+        topics.mask_comparison.as_str().qos(qos()),
+        move |msg: MaskComparisonArray| {
+            store(&p, convert::mask_comparison(&msg), |c| {
+                &mut c.mask_comparison
+            })
+        },
+    )?;
+    let p = pending.clone();
+    let geometry = node.create_subscription(
+        topics.object_geometry.as_str().qos(qos()),
+        move |msg: ObjectGeometryArray| {
+            store(&p, convert::object_geometry(&msg), |c| {
+                &mut c.object_geometry
+            })
+        },
+    )?;
+    let p = pending.clone();
+    let pose = node.create_subscription(
+        topics.object_pose.as_str().qos(qos()),
+        move |msg: ObjectPoseArray| store(&p, convert::object_pose(&msg), |c| &mut c.object_pose),
+    )?;
+    let p = pending.clone();
+    let pose_cmp = node.create_subscription(
+        topics.pose_comparison.as_str().qos(qos()),
+        move |msg: PoseComparisonArray| {
+            store(&p, convert::pose_comparison(&msg), |c| {
+                &mut c.pose_comparison
+            })
+        },
+    )?;
+    Ok((mask, geometry, pose, pose_cmp))
+}
+
+fn spin_slice(executor: &mut Executor, deadline: Instant) -> Result<bool, RclrsError> {
+    let now = Instant::now();
+    if now >= deadline {
+        return Ok(false);
+    }
+    let slice = (deadline - now).min(SPIN_SLICE);
+    for e in executor.spin(SpinOptions::default().timeout(slice)) {
+        if !e.is_timeout() && !e.is_take_failed() {
+            return Err(e);
+        }
+    }
+    Ok(true)
+}
+
+fn wait(
+    executor: &mut Executor,
+    topics: &Topics,
+    pending: &Pending,
+    deadline: Instant,
+) -> Result<Collected, CollectError> {
     loop {
         {
             let pending = pending.lock().unwrap();
@@ -209,23 +308,29 @@ pub fn collect(
                 return Ok(pending.clone());
             }
         }
-        let now = Instant::now();
-        if now >= deadline {
+        if !spin_slice(executor, deadline).map_err(CollectError::Ros)? {
             break;
-        }
-        let slice = (deadline - now).min(SPIN_SLICE);
-        for e in executor.spin(SpinOptions::default().timeout(slice)) {
-            if !e.is_timeout() && !e.is_take_failed() {
-                return Err(CollectError::Ros(e));
-            }
         }
     }
 
     let pending = pending.lock().unwrap();
     Err(CollectError::Timeout {
-        request_id: request_id.to_string(),
+        request_id: pending.request_id.clone(),
         missing: missing(&pending, topics),
     })
+}
+
+pub fn collect(
+    executor: &mut Executor,
+    node: &Node,
+    topics: &Topics,
+    request_id: &str,
+    timeout: Duration,
+) -> Result<Collected, CollectError> {
+    let deadline = Instant::now() + timeout;
+    let pending = new_pending(request_id);
+    let _subscriptions = subscribe(node, topics, &pending).map_err(CollectError::Ros)?;
+    wait(executor, topics, &pending, deadline)
 }
 
 pub mod convert {
