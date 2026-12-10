@@ -15,7 +15,7 @@ vision 系統的**組裝 repo**：只描述系統由哪些模組組成，以及�
 
 整個系統的端對端驗證放在這裡；各模組只驗證自己的輸入與輸出（D18）。
 
-`e2e/` 是 e2e 檢查程式 `e2e_check`：訂閱 pipeline 的四個輸出（mask_comparison、object_geometry、object_pose、pose_comparison），只收集呼叫端指定的 `header.request_id`，收齊後再和 `expected.toml` 比對。`e2e/core` 是純 Rust 的比對邏輯，不依賴 ROS（D9）；`e2e/ros` 負責訂閱。topic 名稱都從命令列傳入。
+`e2e/` 是 e2e 檢查程式 `e2e_check`：訂閱 pipeline 的四個輸出（mask_comparison、object_geometry、object_pose、pose_comparison），呼叫排程器的 `Run` 服務（`pipeline_scheduler_msgs` v0.1.1）送出一次請求，只收集回應裡那個 `request_id` 的輸出，收齊後再和 `expected.toml` 比對。`e2e/core` 是純 Rust 的比對邏輯，不依賴 ROS（D9）；`e2e/ros` 負責訂閱和呼叫 `Run`。topic 名稱都從命令列傳入。
 
 `expected.toml` 每個輸出一段，每個欄位寫成 `{ value, tol }`，`value` 與 `tol` 都必須是有限數、`tol` 不可為負，通過條件是 `|實際值 - value| <= tol`，陣列裡每個元素都要通過；未知的段落、欄位或鍵都算錯誤：
 
@@ -31,20 +31,29 @@ distance = { value = 0.05, tol = 0.005 }
 
 比對規則：
 
-- 請求編號從收到的訊息讀，由排程器產生，檢查程式不自己產生。編號是空字串直接判錯，因為沒有東西能把輸出綁到同一個請求。
+- 請求編號由排程器產生，從 `Run` 回應的 `request_id` 取得，檢查程式不自己產生。編號是空字串直接判錯，因為沒有東西能把輸出綁到同一個請求。
 - 某個輸出沒收到、帶的是別的請求編號（不再比對它的值）、或 `expected.toml` 有檢查它但陣列是空的，都算錯。
 - 檢查到的欄位是 NaN 算錯。
+
+呼叫 `Run` 的流程：
+
+1. 先訂閱四個 topic，等四個 topic 都有 publisher（`count_publishers` 大於 0）才往下走；逾時就回報錯誤並列出沒配對到的 topic，不送出請求。
+2. 等 `--run-service` 指定的服務出現，再送出請求：`pipeline` 填 `--pipeline`，`outputs` 依序是 `mask_comparison`、`object_geometry`、`object_pose`、`pose_comparison`，`deadline_ms` 填 0，`params` 是空陣列。服務不存在或逾時沒回應，回報錯誤並帶出服務名稱。
+3. 回應 `accepted == false` 時回報錯誤並帶出 `reason`；`accepted == true` 時，用回應的 `request_id` 收集輸出。
+
+`outputs` 的四個名稱是 pipeline `config.toml` 裡 `[[output]].name` 的值，不是 topic 名稱，系統的 `config.toml` 必須用這四個名稱定義 `[[output]]`（見 [vision_system#13](https://github.com/ycpss91255-lab/vision_system/issues/13) 的決定）。`--timeout-secs` 是整個流程共用的時限，包含配對、等服務、等回應和收集。
 
 收集方式：四個 topic 都用 reliable、volatile、keep last 10 的 QoS（處理階段之間的 node-spec QoS）；只收指定請求編號的訊息，其他編號的訊息一律忽略，即使它們已經收齊也不會回傳；同一個輸出只留第一則。逾時時回報指定的編號，列出它還缺的輸出和 topic；只收到其他編號時，四個輸出都列為缺少。
 
 ```text
 e2e_check --expected <expected.toml> --timeout-secs <n>
+  --pipeline <name> --run-service <service>
   --mask-comparison-topic <t> --object-geometry-topic <t>
   --object-pose-topic <t> --pose-comparison-topic <t>
   [--ros-args ...]
 ```
 
-每個選項都必填；`--ros-args` 之後交給 ROS。結束碼：0 通過，1 有違規、逾時或 ROS 錯誤，2 參數或 `expected.toml` 錯誤。
+每個選項都必填；`--ros-args` 之後交給 ROS。結束碼：0 通過，1 有違規、逾時、請求被拒、服務不存在或 ROS 錯誤，2 參數或 `expected.toml` 錯誤。
 
 測試一律在 Docker 內執行：結構測試用 `python:3.12-slim`（只用標準函式庫），e2e 檢查程式用 `e2e/Dockerfile` 建的映像。
 
