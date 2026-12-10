@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -72,7 +71,7 @@ fn qos() -> QoSProfile {
         .keep_last(QUEUE_DEPTH)
 }
 
-type Pending = Arc<Mutex<BTreeMap<String, Collected>>>;
+type Pending = Arc<Mutex<Collected>>;
 
 fn received(collected: &Collected) -> usize {
     [
@@ -107,16 +106,9 @@ fn store<T>(
     slot: impl FnOnce(&mut Collected) -> &mut Option<Output<T>>,
 ) {
     let mut pending = pending.lock().unwrap();
-    let entry = pending
-        .entry(output.request_id.clone())
-        .or_insert_with(|| Collected {
-            request_id: output.request_id.clone(),
-            mask_comparison: None,
-            object_geometry: None,
-            object_pose: None,
-            pose_comparison: None,
-        });
-    slot(entry).get_or_insert(output);
+    if output.request_id == pending.request_id {
+        slot(&mut pending).get_or_insert(output);
+    }
 }
 
 const SPIN_SLICE: Duration = Duration::from_millis(50);
@@ -125,10 +117,16 @@ pub fn collect(
     executor: &mut Executor,
     node: &Node,
     topics: &Topics,
-    _request_id: &str,
+    request_id: &str,
     timeout: Duration,
 ) -> Result<Collected, CollectError> {
-    let pending: Pending = Arc::default();
+    let pending: Pending = Arc::new(Mutex::new(Collected {
+        request_id: request_id.to_string(),
+        mask_comparison: None,
+        object_geometry: None,
+        object_pose: None,
+        pose_comparison: None,
+    }));
 
     let p = pending.clone();
     let _mask = node
@@ -176,13 +174,9 @@ pub fn collect(
     let deadline = Instant::now() + timeout;
     loop {
         {
-            let mut pending = pending.lock().unwrap();
-            let complete = pending
-                .iter()
-                .find(|(_, c)| received(c) == OutputKind::ALL.len())
-                .map(|(id, _)| id.clone());
-            if let Some(id) = complete {
-                return Ok(pending.remove(&id).expect("found above"));
+            let pending = pending.lock().unwrap();
+            if received(&pending) == OutputKind::ALL.len() {
+                return Ok(pending.clone());
             }
         }
         let now = Instant::now();
@@ -198,21 +192,9 @@ pub fn collect(
     }
 
     let pending = pending.lock().unwrap();
-    let best = pending
-        .values()
-        .fold(None::<&Collected>, |best, c| match best {
-            Some(b) if received(b) >= received(c) => Some(b),
-            _ => Some(c),
-        });
     Err(CollectError::Timeout {
-        request_id: best.map(|c| c.request_id.clone()),
-        missing: match best {
-            Some(c) => missing(c, topics),
-            None => OutputKind::ALL
-                .into_iter()
-                .map(|k| (k, topics.get(k).to_string()))
-                .collect(),
-        },
+        request_id: Some(request_id.to_string()),
+        missing: missing(&pending, topics),
     })
 }
 
