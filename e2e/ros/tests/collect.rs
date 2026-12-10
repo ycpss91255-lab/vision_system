@@ -1,7 +1,3 @@
-//! e2e_check::collect against a live ROS graph: a fake pipeline publishes
-//! the four arrays and the checker must return the one complete request.
-//! Each test uses its own topic prefix so the tests can run in parallel.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -91,14 +87,11 @@ fn pose_cmp_array(request_id: &str, distance: f64) -> PoseComparisonArray {
     }
 }
 
-/// Which arrays the fake pipeline publishes.
 struct Script {
     distractor_r0: bool,
     r1: Vec<OutputKind>,
 }
 
-/// Fake pipeline: its own context and node in a thread, publishing the
-/// script every 100 ms (so late subscriptions still get it) until dropped.
 struct Feeder {
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
@@ -127,8 +120,6 @@ impl Feeder {
                 .unwrap();
             while !flag.load(Ordering::SeqCst) {
                 if script.distractor_r0 {
-                    // Another request, never complete: must not be returned
-                    // and must not overwrite r1's mask comparison.
                     mask.publish(mask_array("r0", 99.0, 9999)).unwrap();
                 }
                 for kind in &script.r1 {

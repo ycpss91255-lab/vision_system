@@ -1,17 +1,10 @@
-""".multi.toml: which modules the system is made of (D33).
-
-Shape follows ycpss91255-lab/multi_run#26:
-
-    [groups.vision.<instance>]
-    repo = "<repo name>"
-    version = "<KEY in versions/*.env>"
-"""
-
+import re
 import tomllib
 import unittest
 
 from _composition import (
-    COMPOSITION, DEV_ENV, MULTI_TOML, SEMVER_ANYWHERE_RE, env_keys, tag_key,
+    COMPOSITION, DEV_ENV, MULTI_TOML, ROOT, SEMVER_ANYWHERE_RE, env_keys,
+    tag_key,
 )
 
 
@@ -71,19 +64,19 @@ class TestMultiToml(unittest.TestCase):
         self.assertEqual(found, [],
                          "versions belong only in versions/*.env, not .multi.toml")
 
-    def test_header_comment_marks_draft(self):
-        header = []
-        for line in self.text.splitlines():
-            s = line.strip()
-            if s.startswith("#"):
-                header.append(s)
-            elif s:
-                break
-        header_text = "\n".join(header)
-        self.assertIn("草稿", header_text,
-                      "leading comment must mark the file as 草稿 (draft)")
-        self.assertIn("multi_run#41", header_text,
-                      "leading comment must say field format awaits multi_run#41")
+    def test_readme_marks_multi_toml_as_draft(self):
+        readme = ROOT / "README.md"
+        self.assertTrue(readme.is_file(), f"missing file: {readme}")
+        paragraphs = re.split(r"\n\s*\n", readme.read_text(encoding="utf-8"))
+        marked = [
+            p for p in paragraphs
+            if ".multi.toml" in p and "草稿" in p and "multi_run#41" in p
+        ]
+        self.assertTrue(
+            marked,
+            "README.md must say in one paragraph that .multi.toml is a 草稿 "
+            "(draft) awaiting multi_run#41",
+        )
 
 
 if __name__ == "__main__":

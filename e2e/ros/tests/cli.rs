@@ -1,5 +1,3 @@
-//! e2e_check::cli: topic names come from the command line, not from code.
-
 use std::path::PathBuf;
 use std::time::Duration;
 

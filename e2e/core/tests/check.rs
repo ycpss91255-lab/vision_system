@@ -1,5 +1,3 @@
-//! check(): known answers for request ids, missing outputs and tolerances.
-
 mod common;
 
 use common::*;
@@ -102,7 +100,6 @@ fn pose_comparison_distance_outside_tolerance_is_a_violation() {
 #[test]
 fn values_on_the_tolerance_boundary_pass() {
     let mut c = collected_ok();
-    // |13 - 12| = 1 = tol, |330 - 340| = 10 = tol
     c.mask_comparison = out("r1", vec![mask(13.0, 330)]);
     assert_eq!(check(&c, &expected()), vec![]);
 }
@@ -188,7 +185,6 @@ fn output_kind_names_are_the_expected_toml_sections() {
 
 #[test]
 fn an_empty_request_id_is_a_violation() {
-    // Consistent but empty everywhere: only the empty id is wrong.
     let c = Collected {
         request_id: String::new(),
         mask_comparison: out("", vec![mask(12.0, 340)]),

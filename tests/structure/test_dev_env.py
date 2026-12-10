@@ -1,5 +1,3 @@
-"""versions/dev.env: the single place module image versions are written."""
-
 import collections
 import unittest
 

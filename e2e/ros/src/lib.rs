@@ -1,8 +1,3 @@
-//! e2e checker, ROS side (#3): subscribe to the four pipeline outputs,
-//! group what arrives by `header.request_id`, and hand the first complete
-//! request to e2e_core as a `Collected`. The request id comes from the
-//! received messages (the scheduler generates it), never from here.
-
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
@@ -17,8 +12,6 @@ use ros_env::vision_interfaces::msg::{
     MaskComparisonArray, ObjectGeometryArray, ObjectPoseArray, PoseComparisonArray,
 };
 
-/// Topic of each output. Wiring is decided by the scheduler's config, so
-/// the names always come from the command line, never from code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Topics {
     pub mask_comparison: String,
@@ -28,7 +21,6 @@ pub struct Topics {
 }
 
 impl Topics {
-    /// The topic carrying `kind`.
     pub fn get(&self, kind: OutputKind) -> &str {
         match kind {
             OutputKind::MaskComparison => &self.mask_comparison,
@@ -39,17 +31,12 @@ impl Topics {
     }
 }
 
-/// Why no complete request was collected.
 #[derive(Debug)]
 pub enum CollectError {
-    /// The timeout passed first. `request_id` is the request that got the
-    /// most outputs (`None` if nothing arrived); `missing` lists the
-    /// outputs it lacked with their topics.
     Timeout {
         request_id: Option<String>,
         missing: Vec<(OutputKind, String)>,
     },
-    /// Subscribing or spinning failed.
     Ros(rclrs::RclrsError),
 }
 
@@ -76,7 +63,6 @@ impl fmt::Display for CollectError {
 
 impl std::error::Error for CollectError {}
 
-/// Between processing stages: reliable, volatile, keep last (node-spec QoS).
 const QUEUE_DEPTH: u32 = 10;
 
 fn qos() -> QoSProfile {
@@ -86,7 +72,6 @@ fn qos() -> QoSProfile {
         .keep_last(QUEUE_DEPTH)
 }
 
-/// Outputs received so far, by request id.
 type Pending = Arc<Mutex<BTreeMap<String, Collected>>>;
 
 fn received(collected: &Collected) -> usize {
@@ -116,8 +101,6 @@ fn missing(collected: &Collected, topics: &Topics) -> Vec<(OutputKind, String)> 
         .collect()
 }
 
-/// Store `output` under its request id; the first message of each
-/// (request, output) pair is kept.
 fn store<T>(
     pending: &Pending,
     output: Output<T>,
@@ -136,11 +119,8 @@ fn store<T>(
     slot(entry).get_or_insert(output);
 }
 
-/// Longest single spin, so completion and the deadline are noticed soon.
 const SPIN_SLICE: Duration = Duration::from_millis(50);
 
-/// Subscribe to `topics` on `node` and spin `executor` until one request id
-/// has all four outputs, or `timeout` passes.
 pub fn collect(
     executor: &mut Executor,
     node: &Node,
@@ -217,7 +197,6 @@ pub fn collect(
     }
 
     let pending = pending.lock().unwrap();
-    // The request that got furthest; on a tie, the first by id.
     let best = pending
         .values()
         .fold(None::<&Collected>, |best, c| match best {
@@ -236,7 +215,6 @@ pub fn collect(
     })
 }
 
-/// vision_interfaces messages -> e2e_core summaries.
 pub mod convert {
     use e2e_core::{
         MaskComparisonSummary, ObjectGeometrySummary, ObjectPoseSummary, Output,
@@ -319,20 +297,12 @@ pub mod convert {
     }
 }
 
-/// Command line of the `e2e_check` executable.
 pub mod cli {
     use std::path::PathBuf;
     use std::time::Duration;
 
     use crate::Topics;
 
-    /// ```text
-    /// e2e_check --expected <expected.toml> --timeout-secs <n>
-    ///   --mask-comparison-topic <t> --object-geometry-topic <t>
-    ///   --object-pose-topic <t> --pose-comparison-topic <t>
-    ///   [--ros-args ...]
-    /// ```
-    /// Every option is required; `--ros-args` and what follows is left to ROS.
     #[derive(Debug, Clone, PartialEq)]
     pub struct Args {
         pub expected: PathBuf,
@@ -340,8 +310,6 @@ pub mod cli {
         pub topics: Topics,
     }
 
-    /// Parse the arguments after the program name. The error names the
-    /// offending option.
     pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
         let mut expected = None;
         let mut timeout = None;

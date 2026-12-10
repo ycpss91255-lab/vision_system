@@ -17,7 +17,7 @@ vision 系統的**組裝 repo**：只描述系統由哪些模組組成，以及�
 
 `e2e/` 是 e2e 檢查程式 `e2e_check`：訂閱 pipeline 的四個輸出（mask_comparison、object_geometry、object_pose、pose_comparison），按 `header.request_id` 收齊同一個請求，再和 `expected.toml` 比對。`e2e/core` 是純 Rust 的比對邏輯，不依賴 ROS（D9）；`e2e/ros` 負責訂閱。topic 名稱都從命令列傳入。
 
-`expected.toml` 每個輸出一段，每個欄位寫成 `{ value, tol }`，通過條件是 `|實際值 - value| <= tol`，陣列裡每個元素都要通過；未知的段落、欄位或鍵都算錯誤：
+`expected.toml` 每個輸出一段，每個欄位寫成 `{ value, tol }`，`value` 與 `tol` 都必須是有限數、`tol` 不可為負，通過條件是 `|實際值 - value| <= tol`，陣列裡每個元素都要通過；未知的段落、欄位或鍵都算錯誤：
 
 ```toml
 [mask_comparison]
@@ -26,6 +26,25 @@ centroid_distance = { value = 12.0, tol = 1.0 }
 [pose_comparison]
 distance = { value = 0.05, tol = 0.005 }
 ```
+
+段落是 `mask_comparison`、`object_geometry`、`object_pose`、`pose_comparison`，欄位是該輸出摘要的數值欄位（不含 prompt 名稱）。單位：mask_comparison 是 pixel（NaN 或 -1 表示沒算），其他三個是相機座標系的公尺；pose_comparison 是量測值減目標值。
+
+比對規則：
+
+- 請求編號從收到的訊息讀，由排程器產生，檢查程式不自己產生。編號是空字串直接判錯，因為沒有東西能把輸出綁到同一個請求。
+- 某個輸出沒收到、帶的是別的請求編號（不再比對它的值）、或 `expected.toml` 有檢查它但陣列是空的，都算錯。
+- 檢查到的欄位是 NaN 算錯。
+
+收集方式：四個 topic 都用 reliable、volatile、keep last 10 的 QoS（處理階段之間的 node-spec QoS）；同一個請求的同一個輸出只留第一則。逾時時回報收到最多輸出的請求（同數取編號依字串排序最前的），列出它缺的輸出和 topic；完全沒收到時不帶編號，列出全部四個輸出。
+
+```text
+e2e_check --expected <expected.toml> --timeout-secs <n>
+  --mask-comparison-topic <t> --object-geometry-topic <t>
+  --object-pose-topic <t> --pose-comparison-topic <t>
+  [--ros-args ...]
+```
+
+每個選項都必填；`--ros-args` 之後交給 ROS。結束碼：0 通過，1 有違規、逾時或 ROS 錯誤，2 參數或 `expected.toml` 錯誤。
 
 測試一律在 Docker 內執行：結構測試用 `python:3.12-slim`（只用標準函式庫），e2e 檢查程式用 `e2e/Dockerfile` 建的映像。
 
@@ -36,7 +55,12 @@ distance = { value = 0.05, tol = 0.005 }
 | `just test-e2e-check` | e2e 檢查程式（`e2e/`，Rust＋rclrs）的單元與 ROS 整合測試，在 `e2e/Dockerfile` 的映像裡跑 |
 | `just e2e` | 端對端驗收（#3 的四個關卡）；multi_run#41／#42、vision_interfaces#1 與各模組映像到齊前會維持失敗 |
 
-`versions/dev.env` 的 `0.0.0` 表示該模組尚未發版。`.multi.toml` 目前是草稿，欄位格式待 multi_run#41 決定。
+`versions/dev.env` 的 `0.0.0` 表示該模組尚未發版。`.multi.toml` 目前是草稿（vision_system#3），欄位格式待 multi_run#41 決定：
+
+- `version` 填 `versions/*.env` 的鍵名，版本值只寫在 `versions/*.env`。
+- 執行設定（GPU、/dev、privileged）待 multi_run#42 決定，目前不寫。
+- 組成依 multi_run#40 的表格。seggpt-rs 目前一份實例，範例 A/B 要不要兩份待 pipeline_scheduler#2 決定；vision_preprocess 是否在第一版待確認（vision_system#1 與 #3 不一致）。
+- uid 由 multi_run 產生，不手寫。
 
 ## 架構
 

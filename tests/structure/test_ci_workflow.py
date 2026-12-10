@@ -1,9 +1,3 @@
-""".github/workflows/ci.yaml: the `gate` check required by the merge queue.
-
-python:3.12-slim has no YAML parser, so this checks the file line by line
-using indentation. It expects ordinary block-style YAML.
-"""
-
 import re
 import unittest
 
@@ -17,8 +11,6 @@ def _indent(line):
 
 
 def _children(lines, parent_re, indent=0):
-    """Return {key: body_lines} for the mapping under the first line at
-    `indent` matching `parent_re`. Body lines keep their original text."""
     start = None
     for i, line in enumerate(lines):
         if _indent(line) == indent and re.match(parent_re, line.strip()):
@@ -91,9 +83,6 @@ class TestCiWorkflow(unittest.TestCase):
                             for l in self._gate()),
                         "a step of job `gate` must `run: just test`")
 
-    # `just test` builds the e2e image on a cold runner: base image pull,
-    # vision_interfaces colcon build, Rust dependency build (~40 s locally
-    # with the base image present; several minutes on a fresh runner).
     MIN_GATE_TIMEOUT_MINUTES = 20
 
     def test_gate_timeout_covers_a_cold_e2e_image_build(self):
@@ -102,6 +91,16 @@ class TestCiWorkflow(unittest.TestCase):
         self.assertEqual(len(values), 1,
                          "job `gate` needs one integer `timeout-minutes:`")
         self.assertGreaterEqual(int(values[0]), self.MIN_GATE_TIMEOUT_MINUTES)
+
+    def test_sha_pinned_actions_carry_version_marker(self):
+        uses = [l for l in self.lines if re.match(r"\s*(-\s+)?uses\s*:", l)]
+        pinned = [l for l in uses if re.search(r"@[0-9a-f]{40}\b", l)]
+        self.assertTrue(any("setup-just" in l for l in pinned),
+                        "setup-just must be pinned to a full commit SHA")
+        missing = [l.strip() for l in pinned
+                   if not re.search(r"@[0-9a-f]{40}\s+#\s*v\d+(\.\d+)*\s*$", l)]
+        self.assertEqual(missing, [],
+                         "SHA-pinned actions need a `# v<version>` marker")
 
 
 if __name__ == "__main__":
