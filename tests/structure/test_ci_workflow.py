@@ -92,6 +92,16 @@ class TestCiWorkflow(unittest.TestCase):
                          "job `gate` needs one integer `timeout-minutes:`")
         self.assertGreaterEqual(int(values[0]), self.MIN_GATE_TIMEOUT_MINUTES)
 
+    def test_sha_pinned_actions_carry_version_marker(self):
+        uses = [l for l in self.lines if re.match(r"\s*(-\s+)?uses\s*:", l)]
+        pinned = [l for l in uses if re.search(r"@[0-9a-f]{40}\b", l)]
+        self.assertTrue(any("setup-just" in l for l in pinned),
+                        "setup-just must be pinned to a full commit SHA")
+        missing = [l.strip() for l in pinned
+                   if not re.search(r"@[0-9a-f]{40}\s+#\s*v\d+(\.\d+)*\s*$", l)]
+        self.assertEqual(missing, [],
+                         "SHA-pinned actions need a `# v<version>` marker")
+
 
 if __name__ == "__main__":
     unittest.main()
