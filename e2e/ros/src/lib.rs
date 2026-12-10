@@ -59,6 +59,39 @@ impl fmt::Display for CollectError {
 
 impl std::error::Error for CollectError {}
 
+#[derive(Debug)]
+pub enum RunError {
+    Unmatched { missing: Vec<(OutputKind, String)> },
+    ServiceUnavailable { service: String },
+    Rejected { reason: String },
+    Collect(CollectError),
+    Ros(rclrs::RclrsError),
+}
+
+impl fmt::Display for RunError {
+    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        unimplemented!()
+    }
+}
+
+impl std::error::Error for RunError {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunTarget {
+    pub service: String,
+    pub pipeline: String,
+}
+
+pub fn run_and_collect(
+    _executor: &mut Executor,
+    _node: &Node,
+    _topics: &Topics,
+    _target: &RunTarget,
+    _timeout: Duration,
+) -> Result<Collected, RunError> {
+    unimplemented!()
+}
+
 const QUEUE_DEPTH: u32 = 10;
 
 fn qos() -> QoSProfile {
@@ -281,13 +314,14 @@ pub mod cli {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use crate::Topics;
+    use crate::{RunTarget, Topics};
 
     #[derive(Debug, Clone, PartialEq)]
     pub struct Args {
         pub expected: PathBuf,
         pub timeout: Duration,
         pub topics: Topics,
+        pub run: RunTarget,
     }
 
     pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
@@ -334,6 +368,10 @@ pub mod cli {
                 object_geometry: required(object_geometry, TOPIC_OPTIONS[1])?,
                 object_pose: required(object_pose, TOPIC_OPTIONS[2])?,
                 pose_comparison: required(pose_comparison, TOPIC_OPTIONS[3])?,
+            },
+            run: RunTarget {
+                service: String::new(),
+                pipeline: String::new(),
             },
         })
     }
