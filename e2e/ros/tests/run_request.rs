@@ -339,3 +339,81 @@ fn missing_run_service_times_out() {
     }
     assert!(err.to_string().contains(&target.service), "{err}");
 }
+
+fn fake_eager_scheduler(
+    name: &str,
+    topics: Topics,
+    service: &str,
+    request_id: &'static str,
+) -> Background {
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let name = name.to_string();
+    let service = service.to_string();
+    let handle = thread::spawn(move || {
+        let context = Context::default_from_env().expect("scheduler context");
+        let mut executor = context.create_basic_executor();
+        let node = executor.create_node(name.as_str()).expect("scheduler node");
+        let mask = node
+            .create_publisher::<MaskComparisonArray>(topics.mask_comparison.as_str())
+            .unwrap();
+        let geometry = node
+            .create_publisher::<ObjectGeometryArray>(topics.object_geometry.as_str())
+            .unwrap();
+        let pose = node
+            .create_publisher::<ObjectPoseArray>(topics.object_pose.as_str())
+            .unwrap();
+        let pose_cmp = node
+            .create_publisher::<PoseComparisonArray>(topics.pose_comparison.as_str())
+            .unwrap();
+        let _service = node
+            .create_service::<Run, _>(service.as_str(), move |_request: Run_Request| {
+                mask.publish(mask_array(request_id, 12.0)).unwrap();
+                geometry.publish(geometry_array(request_id)).unwrap();
+                pose.publish(pose_array(request_id)).unwrap();
+                pose_cmp.publish(pose_cmp_array(request_id, 12.0)).unwrap();
+                thread::sleep(Duration::from_millis(200));
+                accepted(request_id)
+            })
+            .unwrap();
+        while !flag.load(Ordering::SeqCst) {
+            for e in executor.spin(SpinOptions::default().timeout(Duration::from_millis(50))) {
+                assert!(e.is_timeout() || e.is_take_failed(), "scheduler: {e:?}");
+            }
+        }
+    });
+    Background {
+        stop,
+        handle: Some(handle),
+    }
+}
+
+#[test]
+fn outputs_published_before_the_response_arrives_are_still_collected() {
+    let topics = topics("e2e_run_eager");
+    let target = target("e2e_run_eager");
+    let _scheduler = fake_eager_scheduler(
+        "fake_scheduler_eager",
+        topics.clone(),
+        &target.service,
+        "req-9",
+    );
+
+    let got = run_checker(
+        "e2e_check_run_eager",
+        &topics,
+        &target,
+        Duration::from_secs(5),
+    )
+    .expect("outputs sent before the Run response are kept");
+
+    assert_eq!(got.request_id, "req-9");
+    assert_eq!(
+        got.mask_comparison.expect("mask comparison").request_id,
+        "req-9"
+    );
+    assert_eq!(
+        got.pose_comparison.expect("pose comparison").request_id,
+        "req-9"
+    );
+}
