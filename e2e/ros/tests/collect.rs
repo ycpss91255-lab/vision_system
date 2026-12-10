@@ -89,6 +89,7 @@ fn pose_cmp_array(request_id: &str, distance: f64) -> PoseComparisonArray {
 
 struct Script {
     distractor_r0: bool,
+    other_complete: bool,
     r1: Vec<OutputKind>,
 }
 
@@ -121,6 +122,12 @@ impl Feeder {
             while !flag.load(Ordering::SeqCst) {
                 if script.distractor_r0 {
                     mask.publish(mask_array("r0", 99.0, 9999)).unwrap();
+                }
+                if script.other_complete {
+                    mask.publish(mask_array("other", 77.0, 7777)).unwrap();
+                    geometry.publish(geometry_array("other")).unwrap();
+                    pose.publish(pose_array("other")).unwrap();
+                    pose_cmp.publish(pose_cmp_array("other", 0.7)).unwrap();
                 }
                 for kind in &script.r1 {
                     match kind {
@@ -155,11 +162,16 @@ impl Drop for Feeder {
     }
 }
 
-fn run_checker(name: &str, topics: &Topics, timeout: Duration) -> Result<Collected, CollectError> {
+fn run_checker(
+    name: &str,
+    topics: &Topics,
+    request_id: &str,
+    timeout: Duration,
+) -> Result<Collected, CollectError> {
     let context = Context::default_from_env().expect("checker context");
     let mut executor = context.create_basic_executor();
     let node = executor.create_node(name).expect("checker node");
-    collect(&mut executor, &node, topics, timeout)
+    collect(&mut executor, &node, topics, request_id, timeout)
 }
 
 #[test]
@@ -170,11 +182,12 @@ fn returns_the_complete_request_and_ignores_the_distractor() {
         topics.clone(),
         Script {
             distractor_r0: true,
+            other_complete: false,
             r1: OutputKind::ALL.to_vec(),
         },
     );
 
-    let got = run_checker("e2e_check_complete", &topics, Duration::from_secs(20))
+    let got = run_checker("e2e_check_complete", &topics, "r1", Duration::from_secs(20))
         .expect("all four outputs of r1 were published");
 
     assert_eq!(got.request_id, "r1");
@@ -202,6 +215,7 @@ fn times_out_naming_the_missing_topic() {
         topics.clone(),
         Script {
             distractor_r0: false,
+            other_complete: false,
             r1: vec![
                 OutputKind::MaskComparison,
                 OutputKind::ObjectGeometry,
@@ -211,7 +225,7 @@ fn times_out_naming_the_missing_topic() {
     );
 
     let started = Instant::now();
-    let err = run_checker("e2e_check_timeout", &topics, Duration::from_secs(3))
+    let err = run_checker("e2e_check_timeout", &topics, "r1", Duration::from_secs(3))
         .expect_err("pose comparison is never published");
     assert!(
         started.elapsed() < Duration::from_secs(15),
@@ -234,4 +248,74 @@ fn times_out_naming_the_missing_topic() {
     let msg = err.to_string();
     assert!(msg.contains(&topics.pose_comparison), "{msg}");
     assert!(!msg.contains(&topics.object_pose), "{msg}");
+}
+
+#[test]
+fn returns_the_requested_id_when_another_id_is_also_complete() {
+    let topics = topics("e2e_collect_targeted");
+    let _feeder = Feeder::start(
+        "fake_pipeline_targeted",
+        topics.clone(),
+        Script {
+            distractor_r0: false,
+            other_complete: true,
+            r1: OutputKind::ALL.to_vec(),
+        },
+    );
+
+    let got = run_checker("e2e_check_targeted", &topics, "r1", Duration::from_secs(20))
+        .expect("all four outputs of r1 were published");
+
+    assert_eq!(got.request_id, "r1");
+    let mask = got.mask_comparison.expect("mask comparison");
+    assert_eq!(mask.request_id, "r1");
+    assert_eq!(mask.items[0].centroid_distance, 12.0);
+    assert_eq!(
+        got.object_geometry.expect("object geometry").request_id,
+        "r1"
+    );
+    assert_eq!(got.object_pose.expect("object pose").request_id, "r1");
+    let pose_cmp = got.pose_comparison.expect("pose comparison");
+    assert_eq!(pose_cmp.request_id, "r1");
+    assert_eq!(pose_cmp.items[0].distance, 0.05);
+}
+
+#[test]
+fn times_out_naming_all_four_topics_when_only_another_id_arrives() {
+    let topics = topics("e2e_collect_other_only");
+    let _feeder = Feeder::start(
+        "fake_pipeline_other_only",
+        topics.clone(),
+        Script {
+            distractor_r0: false,
+            other_complete: true,
+            r1: vec![],
+        },
+    );
+
+    let started = Instant::now();
+    let err = run_checker(
+        "e2e_check_other_only",
+        &topics,
+        "r1",
+        Duration::from_secs(3),
+    )
+    .expect_err("r1 is never published");
+    assert!(
+        started.elapsed() < Duration::from_secs(15),
+        "collect must give up near its timeout"
+    );
+
+    match &err {
+        CollectError::Timeout { missing, .. } => {
+            assert_eq!(
+                missing,
+                &OutputKind::ALL
+                    .into_iter()
+                    .map(|k| (k, topics.get(k).to_string()))
+                    .collect::<Vec<_>>()
+            );
+        }
+        other => panic!("expected a timeout, got {other:?}"),
+    }
 }

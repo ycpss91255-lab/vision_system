@@ -125,6 +125,7 @@ pub fn collect(
     executor: &mut Executor,
     node: &Node,
     topics: &Topics,
+    _request_id: &str,
     timeout: Duration,
 ) -> Result<Collected, CollectError> {
     let pending: Pending = Arc::default();
