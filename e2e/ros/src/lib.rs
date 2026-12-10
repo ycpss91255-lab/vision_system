@@ -328,6 +328,8 @@ pub mod cli {
         let mut expected = None;
         let mut timeout = None;
         let mut topic = [None, None, None, None];
+        let mut pipeline = None;
+        let mut service = None;
         const TOPIC_OPTIONS: [&str; 4] = [
             "--mask-comparison-topic",
             "--object-geometry-topic",
@@ -345,6 +347,8 @@ pub mod cli {
                 .ok_or_else(|| format!("{option}: missing value"))?;
             match option.as_str() {
                 "--expected" => expected = Some(PathBuf::from(value)),
+                "--pipeline" => pipeline = Some(value),
+                "--run-service" => service = Some(value),
                 "--timeout-secs" => {
                     let secs: u64 = value.parse().map_err(|_| {
                         format!("--timeout-secs: not a number of seconds: {value:?}")
@@ -370,8 +374,8 @@ pub mod cli {
                 pose_comparison: required(pose_comparison, TOPIC_OPTIONS[3])?,
             },
             run: RunTarget {
-                service: String::new(),
-                pipeline: String::new(),
+                service: required(service, "--run-service")?,
+                pipeline: required(pipeline, "--pipeline")?,
             },
         })
     }
