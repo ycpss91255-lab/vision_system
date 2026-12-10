@@ -30,7 +30,7 @@ fn main() -> ExitCode {
             let node = executor
                 .create_node("e2e_check")
                 .map_err(|e| e.to_string())?;
-            collect(&mut executor, &node, &args.topics, args.timeout).map_err(|e| e.to_string())
+            collect(&mut executor, &node, &args.topics, "", args.timeout).map_err(|e| e.to_string())
         });
     let collected = match collected {
         Ok(c) => c,
