@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -115,7 +116,7 @@ pub fn run_and_collect(
     timeout: Duration,
 ) -> Result<Collected, RunError> {
     let deadline = Instant::now() + timeout;
-    let pending = new_pending("");
+    let pending = new_pending(None);
     let _subscriptions = subscribe(node, topics, &pending).map_err(RunError::Ros)?;
 
     loop {
@@ -169,7 +170,7 @@ pub fn run_and_collect(
         });
     }
 
-    *pending.lock().unwrap() = empty_collected(&response.request_id);
+    pending.lock().unwrap().select(&response.request_id);
     wait(executor, topics, &pending, deadline).map_err(RunError::Collect)
 }
 
@@ -182,7 +183,27 @@ fn qos() -> QoSProfile {
         .keep_last(QUEUE_DEPTH)
 }
 
-type Pending = Arc<Mutex<Collected>>;
+struct Requests {
+    target: Option<String>,
+    by_id: HashMap<String, Collected>,
+}
+
+impl Requests {
+    fn select(&mut self, request_id: &str) {
+        self.by_id.retain(|id, _| id == request_id);
+        self.target = Some(request_id.to_string());
+    }
+
+    fn target(&self) -> Collected {
+        let id = self.target.as_deref().unwrap_or_default();
+        self.by_id
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| empty_collected(id))
+    }
+}
+
+type Pending = Arc<Mutex<Requests>>;
 
 fn received(collected: &Collected) -> usize {
     [
@@ -217,9 +238,18 @@ fn store<T>(
     slot: impl FnOnce(&mut Collected) -> &mut Option<Output<T>>,
 ) {
     let mut pending = pending.lock().unwrap();
-    if output.request_id == pending.request_id {
-        slot(&mut pending).get_or_insert(output);
+    if pending
+        .target
+        .as_ref()
+        .is_some_and(|target| *target != output.request_id)
+    {
+        return;
     }
+    let collected = pending
+        .by_id
+        .entry(output.request_id.clone())
+        .or_insert_with(|| empty_collected(&output.request_id));
+    slot(collected).get_or_insert(output);
 }
 
 const SPIN_SLICE: Duration = Duration::from_millis(50);
@@ -234,8 +264,11 @@ fn empty_collected(request_id: &str) -> Collected {
     }
 }
 
-fn new_pending(request_id: &str) -> Pending {
-    Arc::new(Mutex::new(empty_collected(request_id)))
+fn new_pending(target: Option<&str>) -> Pending {
+    Arc::new(Mutex::new(Requests {
+        target: target.map(str::to_string),
+        by_id: HashMap::new(),
+    }))
 }
 
 type Subscriptions = (
@@ -303,9 +336,9 @@ fn wait(
 ) -> Result<Collected, CollectError> {
     loop {
         {
-            let pending = pending.lock().unwrap();
-            if received(&pending) == OutputKind::ALL.len() {
-                return Ok(pending.clone());
+            let collected = pending.lock().unwrap().target();
+            if received(&collected) == OutputKind::ALL.len() {
+                return Ok(collected);
             }
         }
         if !spin_slice(executor, deadline).map_err(CollectError::Ros)? {
@@ -313,10 +346,10 @@ fn wait(
         }
     }
 
-    let pending = pending.lock().unwrap();
+    let collected = pending.lock().unwrap().target();
     Err(CollectError::Timeout {
-        request_id: pending.request_id.clone(),
-        missing: missing(&pending, topics),
+        request_id: collected.request_id.clone(),
+        missing: missing(&collected, topics),
     })
 }
 
@@ -328,7 +361,7 @@ pub fn collect(
     timeout: Duration,
 ) -> Result<Collected, CollectError> {
     let deadline = Instant::now() + timeout;
-    let pending = new_pending(request_id);
+    let pending = new_pending(Some(request_id));
     let _subscriptions = subscribe(node, topics, &pending).map_err(CollectError::Ros)?;
     wait(executor, topics, &pending, deadline)
 }
