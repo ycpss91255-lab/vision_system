@@ -3,6 +3,7 @@ FROM ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base@sha256:cd90cf81536daa27af
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 ARG VISION_INTERFACES_REF=v0.1.0
+ARG PIPELINE_SCHEDULER_REF=v0.1.1
 
 ENV E2E_WS=/ws \
     CARGO_TARGET_DIR=/ws/target \
@@ -14,6 +15,13 @@ RUN git clone --branch "${VISION_INTERFACES_REF}" --depth 1 \
       https://github.com/ycpss91255-lab/vision_interfaces.git src/vision_interfaces \
  && source /opt/ros/humble/setup.bash \
  && colcon build --base-paths src/vision_interfaces --event-handlers console_direct+ \
+ && rm -rf build log
+
+RUN git clone --branch "${PIPELINE_SCHEDULER_REF}" --depth 1 \
+      https://github.com/ycpss91255-lab/pipeline_scheduler.git src/pipeline_scheduler \
+ && source /opt/ros/humble/setup.bash \
+ && source /ws/install/setup.bash \
+ && colcon build --base-paths src/pipeline_scheduler/pipeline_scheduler_msgs --event-handlers console_direct+ \
  && rm -rf build log
 
 COPY Cargo.toml Cargo.lock src/e2e/
