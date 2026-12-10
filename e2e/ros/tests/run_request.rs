@@ -219,7 +219,15 @@ fn accepted_request_is_collected_by_the_returned_request_id() {
     assert_eq!(received.len(), 1, "exactly one Run request");
     let request = &received[0];
     assert_eq!(request.pipeline, "vision_v1");
-    assert_eq!(request.outputs.len(), 4);
+    assert_eq!(
+        request.outputs,
+        vec![
+            "mask_comparison".to_string(),
+            "object_geometry".to_string(),
+            "object_pose".to_string(),
+            "pose_comparison".to_string(),
+        ]
+    );
     assert_eq!(request.deadline_ms, 0);
     assert!(request.params.is_empty());
 }
