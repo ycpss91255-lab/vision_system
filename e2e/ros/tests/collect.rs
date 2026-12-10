@@ -237,7 +237,7 @@ fn times_out_naming_the_missing_topic() {
             request_id,
             missing,
         } => {
-            assert_eq!(request_id.as_deref(), Some("r1"));
+            assert_eq!(request_id, "r1");
             assert_eq!(
                 missing,
                 &vec![(OutputKind::PoseComparison, topics.pose_comparison.clone())]
@@ -311,7 +311,7 @@ fn times_out_naming_all_four_topics_when_only_another_id_arrives() {
             request_id,
             missing,
         } => {
-            assert_eq!(request_id.as_deref(), Some("r1"));
+            assert_eq!(request_id, "r1");
             assert_eq!(
                 missing,
                 &OutputKind::ALL
