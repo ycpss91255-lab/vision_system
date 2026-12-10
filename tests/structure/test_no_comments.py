@@ -13,6 +13,13 @@ EXCLUDED_DIRS = frozenset({
 
 SPDX_MARKER = "SPDX-License-Identifier"
 DOCKER_SYNTAX_RE = re.compile(r"^#\s*syntax\s*=")
+LINT_DIRECTIVE_RE = {
+    "shell": re.compile(r"^\s*#\s*shellcheck\s+\S"),
+    "dockerfile": re.compile(r"^\s*#\s*hadolint\s+\S"),
+}
+PINNED_ACTION_MARKER_RE = re.compile(
+    r"^\s*(-\s+)?uses\s*:\s*\S+@[0-9a-f]{40}\s+#\s*v\d+(\.\d+)*\s*$"
+)
 SHELL_OPERATORS = frozenset(";|&()")
 
 
@@ -234,6 +241,11 @@ def raw_comment_lines(text, kind):
 
 def allowed(raw, kind, row):
     if SPDX_MARKER in raw:
+        return True
+    lint = LINT_DIRECTIVE_RE.get(kind)
+    if lint is not None and lint.match(raw):
+        return True
+    if kind == "yaml" and PINNED_ACTION_MARKER_RE.match(raw):
         return True
     return (kind == "dockerfile" and row == 1
             and DOCKER_SYNTAX_RE.match(raw) is not None)
