@@ -33,7 +33,7 @@ impl Topics {
 #[derive(Debug)]
 pub enum CollectError {
     Timeout {
-        request_id: Option<String>,
+        request_id: String,
         missing: Vec<(OutputKind, String)>,
     },
     Ros(rclrs::RclrsError),
@@ -43,13 +43,10 @@ impl fmt::Display for CollectError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CollectError::Timeout {
-                request_id: None, ..
-            } => write!(f, "timed out: no output received"),
-            CollectError::Timeout {
-                request_id: Some(id),
+                request_id,
                 missing,
             } => {
-                write!(f, "timed out on request {id:?}; missing:")?;
+                write!(f, "timed out on request {request_id:?}; missing:")?;
                 for (kind, topic) in missing {
                     write!(f, " {kind} ({topic})")?;
                 }
@@ -193,7 +190,7 @@ pub fn collect(
 
     let pending = pending.lock().unwrap();
     Err(CollectError::Timeout {
-        request_id: Some(request_id.to_string()),
+        request_id: request_id.to_string(),
         missing: missing(&pending, topics),
     })
 }
