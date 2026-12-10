@@ -307,7 +307,11 @@ fn times_out_naming_all_four_topics_when_only_another_id_arrives() {
     );
 
     match &err {
-        CollectError::Timeout { missing, .. } => {
+        CollectError::Timeout {
+            request_id,
+            missing,
+        } => {
+            assert_eq!(request_id.as_deref(), Some("r1"));
             assert_eq!(
                 missing,
                 &OutputKind::ALL
@@ -317,5 +321,9 @@ fn times_out_naming_all_four_topics_when_only_another_id_arrives() {
             );
         }
         other => panic!("expected a timeout, got {other:?}"),
+    }
+    let msg = err.to_string();
+    for kind in OutputKind::ALL {
+        assert!(msg.contains(topics.get(kind)), "{msg}");
     }
 }
