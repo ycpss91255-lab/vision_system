@@ -317,9 +317,31 @@ class TestDetectors(unittest.TestCase):
         text = "# 草稿：待 multi_run#41 決定\nx = 1\n"
         self.assertEqual(comment_lines(text, "toml"), [1])
 
-    def test_shellcheck_directive_is_a_comment(self):
-        text = "#!/bin/sh\n# shellcheck disable=SC1091\n. ./x\n"
-        self.assertEqual(comment_lines(text, "shell"), [2])
+    def test_shellcheck_directive_allowed(self):
+        text = "#!/bin/sh\n# shellcheck disable=SC1091\n. ./x\n# note\n"
+        self.assertEqual(comment_lines(text, "shell"), [4])
+
+    def test_hadolint_directive_allowed(self):
+        text = "FROM x\n# hadolint ignore=DL3008\nRUN apt-get install -y y\n# note\n"
+        self.assertEqual(comment_lines(text, "dockerfile"), [4])
+
+    def test_sha_pinned_action_version_marker_allowed(self):
+        sha = "53165ef7e734c5c07cb06b3c8e7b647c5aa16db3"
+        text = (
+            f"      - uses: a/b@{sha} # v4\n"
+            f"        uses: a/b@{sha} # v4.1.0\n"
+        )
+        self.assertEqual(comment_lines(text, "yaml"), [])
+
+    def test_version_marker_needs_sha_pinned_action(self):
+        sha = "53165ef7e734c5c07cb06b3c8e7b647c5aa16db3"
+        text = (
+            "      - uses: a/b@v4 # note\n"
+            "      - uses: a/b@v4 # v4\n"
+            f"      - uses: a/b@{sha} # note\n"
+            "    timeout-minutes: 20 # v4\n"
+        )
+        self.assertEqual(comment_lines(text, "yaml"), [1, 2, 3, 4])
 
     def test_dockerfile_syntax_directive_allowed(self):
         text = "# syntax=docker/dockerfile:1\n# note\nFROM x\n"
