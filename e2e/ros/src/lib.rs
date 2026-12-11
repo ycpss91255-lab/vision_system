@@ -69,6 +69,7 @@ pub enum RunError {
     Unmatched { missing: Vec<(OutputKind, String)> },
     ServiceUnavailable { service: String },
     Rejected { reason: String },
+    EmptyRequestId,
     Collect(CollectError),
     Ros(rclrs::RclrsError),
 }
@@ -87,6 +88,7 @@ impl fmt::Display for RunError {
                 write!(f, "Run service {service} unavailable")
             }
             RunError::Rejected { reason } => write!(f, "Run request rejected: {reason}"),
+            RunError::EmptyRequestId => unimplemented!(),
             RunError::Collect(e) => write!(f, "{e}"),
             RunError::Ros(e) => write!(f, "ROS: {e}"),
         }

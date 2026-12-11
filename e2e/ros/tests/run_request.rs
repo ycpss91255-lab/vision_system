@@ -268,6 +268,35 @@ fn rejected_request_is_an_error_carrying_the_reason() {
 }
 
 #[test]
+fn accepted_with_an_empty_request_id_is_an_error_without_collecting() {
+    let topics = topics("e2e_run_empty_id");
+    let target = target("e2e_run_empty_id");
+    let _pipeline = fake_pipeline(
+        "fake_pipeline_empty_id",
+        topics.clone(),
+        vec![("", 12.0), ("other", 77.0)],
+    );
+    let (_scheduler, received) =
+        fake_run_service("fake_scheduler_empty_id", &target.service, accepted(""));
+
+    let err = run_checker(
+        "e2e_check_run_empty_id",
+        &topics,
+        &target,
+        Duration::from_secs(10),
+    )
+    .expect_err("an empty request_id must not be collected");
+
+    match &err {
+        RunError::EmptyRequestId => {}
+        other => panic!("expected an empty request_id error, got {other:?}"),
+    }
+    let msg = err.to_string();
+    assert!(msg.contains("empty request_id"), "{msg}");
+    assert_eq!(received.lock().unwrap().len(), 1);
+}
+
+#[test]
 fn without_publishers_times_out_naming_unmatched_topics_and_sends_nothing() {
     let topics = topics("e2e_run_unmatched");
     let target = target("e2e_run_unmatched");
