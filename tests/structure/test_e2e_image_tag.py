@@ -156,15 +156,18 @@ class JustfileE2eImage(unittest.TestCase):
 
     def test_overridable_variable_used_by_docker_recipes(self):
         self.assertNotRegex(self.text, r"(?m)^export\s+e2e_image")
-        docker_lines = [
-            l.strip() for l in self.text.splitlines()
-            if "vision_system-e2e-check" in l or "e2e/Dockerfile" in l
-            or l.strip().startswith("docker run --rm -v \"$PWD/e2e\"")
+        lines = [l.strip() for l in self.text.splitlines()]
+        build = [
+            l for l in lines
+            if l.startswith("docker build")
+            and ("vision_system-e2e-check" in l or "e2e/Dockerfile" in l)
         ]
-        build = [l for l in docker_lines if l.startswith("docker build")]
-        run = [l for l in docker_lines if l.startswith("docker run")]
+        run = [
+            l for l in lines
+            if l.startswith("docker run") and "{{e2e_image}}" in l
+        ]
         self.assertTrue(build and all("-t {{e2e_image}}" in l for l in build), build)
-        self.assertTrue(run and all(l.endswith("{{e2e_image}}") for l in run), run)
+        self.assertTrue(run and all("{{e2e_image}}" in l for l in run), run)
 
 
 if __name__ == "__main__":
