@@ -92,35 +92,36 @@ class E2eImageTagScript(unittest.TestCase):
         self.assertEqual(self.derive("a b@c#d+e"), "a-b-c-d-e")
 
     def test_leading_dot_not_allowed(self):
-        tag = self.derive(".hidden")
-        self.assertRegex(tag, DOCKER_TAG_RE)
-        self.assertTrue(tag.endswith("hidden"), tag)
+        self.assertEqual(self.derive(".hidden"), "hidden")
 
     def test_leading_dash_not_allowed(self):
-        tag = self.derive("-x/feature")
-        self.assertRegex(tag, DOCKER_TAG_RE)
-        self.assertTrue(tag.endswith("x-feature"), tag)
+        self.assertEqual(self.derive("-x/feature"), "x-feature")
+
+    def test_mixed_leading_dots_and_dashes_removed(self):
+        self.assertEqual(self.derive(".-.-feat"), "feat")
 
     def test_leading_slash_not_allowed(self):
-        tag = self.derive("/feature")
-        self.assertRegex(tag, DOCKER_TAG_RE)
-        self.assertTrue(tag.endswith("feature"), tag)
+        self.assertEqual(self.derive("/feature"), "feature")
 
     def test_truncated_to_128(self):
         self.assertEqual(self.derive("a" * 200), "a" * 128)
 
     def test_truncated_after_leading_strip(self):
-        tag = self.derive("-" + "b" * 200)
-        self.assertRegex(tag, DOCKER_TAG_RE)
-        self.assertLessEqual(len(tag), 128)
+        self.assertEqual(self.derive("-" + "b" * 200), "b" * 128)
 
     def test_non_ascii_replaced(self):
         tag = self.derive("feat/中文")
         self.assertRegex(tag, DOCKER_TAG_RE)
         self.assertTrue(tag.startswith("feat-"), tag)
 
-    def test_result_never_empty(self):
-        self.assertRegex(self.derive("---"), DOCKER_TAG_RE)
+    def test_only_dashes_falls_back_to_dev(self):
+        self.assertEqual(self.derive("---"), "dev")
+
+    def test_only_dots_falls_back_to_dev(self):
+        self.assertEqual(self.derive("..."), "dev")
+
+    def test_only_disallowed_characters_falls_back_to_dev(self):
+        self.assertEqual(self.derive("/@/"), "dev")
 
     def test_detached_head_falls_back_to_dev(self):
         self.assertEqual(self.derive(detached=True), "dev")
