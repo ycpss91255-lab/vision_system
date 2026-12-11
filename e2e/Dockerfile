@@ -31,6 +31,7 @@ RUN mkdir -p src/e2e/core/src src/e2e/ros/src \
 ENV CARGO_NET_OFFLINE=true
 
 COPY --chmod=0755 script/test.sh /usr/local/bin/e2e-test
+COPY --chmod=0755 script/lint.sh /usr/local/bin/e2e-lint
 
 ENTRYPOINT []
 CMD ["e2e-test"]
