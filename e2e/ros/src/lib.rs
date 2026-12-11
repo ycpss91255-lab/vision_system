@@ -88,7 +88,9 @@ impl fmt::Display for RunError {
                 write!(f, "Run service {service} unavailable")
             }
             RunError::Rejected { reason } => write!(f, "Run request rejected: {reason}"),
-            RunError::EmptyRequestId => unimplemented!(),
+            RunError::EmptyRequestId => {
+                write!(f, "Run request accepted with an empty request_id")
+            }
             RunError::Collect(e) => write!(f, "{e}"),
             RunError::Ros(e) => write!(f, "ROS: {e}"),
         }
@@ -170,6 +172,9 @@ pub fn run_and_collect(
         return Err(RunError::Rejected {
             reason: response.reason,
         });
+    }
+    if response.request_id.is_empty() {
+        return Err(RunError::EmptyRequestId);
     }
 
     pending.lock().unwrap().select(&response.request_id);
