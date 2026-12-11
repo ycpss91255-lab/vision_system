@@ -2,7 +2,7 @@ use std::process::ExitCode;
 
 use e2e_check::e2e_core::{check, Expected};
 use e2e_check::rclrs::{Context, CreateBasicExecutor};
-use e2e_check::{cli, collect};
+use e2e_check::{cli, run_and_collect};
 
 fn main() -> ExitCode {
     let args = match cli::parse(std::env::args().skip(1)) {
@@ -30,7 +30,8 @@ fn main() -> ExitCode {
             let node = executor
                 .create_node("e2e_check")
                 .map_err(|e| e.to_string())?;
-            collect(&mut executor, &node, &args.topics, "", args.timeout).map_err(|e| e.to_string())
+            run_and_collect(&mut executor, &node, &args.topics, &args.run, args.timeout)
+                .map_err(|e| e.to_string())
         });
     let collected = match collected {
         Ok(c) => c,
