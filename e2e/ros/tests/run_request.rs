@@ -397,6 +397,23 @@ fn fake_eager_scheduler(
             .unwrap();
         let _service = node
             .create_service::<Run, _>(service.as_str(), move |_request: Run_Request| {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                loop {
+                    let counts = [
+                        mask.get_subscription_count().unwrap(),
+                        geometry.get_subscription_count().unwrap(),
+                        pose.get_subscription_count().unwrap(),
+                        pose_cmp.get_subscription_count().unwrap(),
+                    ];
+                    if counts.iter().all(|c| *c >= 1) {
+                        break;
+                    }
+                    assert!(
+                        Instant::now() < deadline,
+                        "scheduler publishers never saw the checker: {counts:?}"
+                    );
+                    thread::sleep(Duration::from_millis(10));
+                }
                 mask.publish(mask_array(request_id, 12.0)).unwrap();
                 geometry.publish(geometry_array(request_id)).unwrap();
                 pose.publish(pose_array(request_id)).unwrap();
