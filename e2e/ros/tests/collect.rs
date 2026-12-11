@@ -91,6 +91,7 @@ struct Script {
     distractor_r0: bool,
     other_complete: bool,
     r1: Vec<OutputKind>,
+    r1_mask_again: Option<f64>,
 }
 
 struct Feeder {
@@ -119,6 +120,20 @@ impl Feeder {
             let pose_cmp = node
                 .create_publisher::<PoseComparisonArray>(topics.pose_comparison.as_str())
                 .unwrap();
+            if script.r1_mask_again.is_some() {
+                while !flag.load(Ordering::SeqCst)
+                    && [
+                        mask.get_subscription_count().unwrap(),
+                        geometry.get_subscription_count().unwrap(),
+                        pose.get_subscription_count().unwrap(),
+                        pose_cmp.get_subscription_count().unwrap(),
+                    ]
+                    .contains(&0)
+                {
+                    thread::sleep(Duration::from_millis(20));
+                }
+                thread::sleep(Duration::from_millis(500));
+            }
             while !flag.load(Ordering::SeqCst) {
                 if script.distractor_r0 {
                     mask.publish(mask_array("r0", 99.0, 9999)).unwrap();
@@ -132,7 +147,10 @@ impl Feeder {
                 for kind in &script.r1 {
                     match kind {
                         OutputKind::MaskComparison => {
-                            mask.publish(mask_array("r1", 12.0, 340)).unwrap()
+                            mask.publish(mask_array("r1", 12.0, 340)).unwrap();
+                            if let Some(again) = script.r1_mask_again {
+                                mask.publish(mask_array("r1", again, 9900)).unwrap();
+                            }
                         }
                         OutputKind::ObjectGeometry => {
                             geometry.publish(geometry_array("r1")).unwrap()
@@ -184,6 +202,7 @@ fn returns_the_complete_request_and_ignores_the_distractor() {
             distractor_r0: true,
             other_complete: false,
             r1: OutputKind::ALL.to_vec(),
+            r1_mask_again: None,
         },
     );
 
@@ -221,6 +240,7 @@ fn times_out_naming_the_missing_topic() {
                 OutputKind::ObjectGeometry,
                 OutputKind::ObjectPose,
             ],
+            r1_mask_again: None,
         },
     );
 
@@ -260,6 +280,7 @@ fn returns_the_requested_id_when_another_id_is_also_complete() {
             distractor_r0: false,
             other_complete: true,
             r1: OutputKind::ALL.to_vec(),
+            r1_mask_again: None,
         },
     );
 
@@ -290,6 +311,7 @@ fn times_out_naming_all_four_topics_when_only_another_id_arrives() {
             distractor_r0: false,
             other_complete: true,
             r1: vec![],
+            r1_mask_again: None,
         },
     );
 
@@ -326,4 +348,43 @@ fn times_out_naming_all_four_topics_when_only_another_id_arrives() {
     for kind in OutputKind::ALL {
         assert!(msg.contains(topics.get(kind)), "{msg}");
     }
+}
+
+#[test]
+fn keeps_the_first_message_when_an_output_arrives_twice() {
+    let topics = topics("e2e_collect_first_wins");
+    let _feeder = Feeder::start(
+        "fake_pipeline_first_wins",
+        topics.clone(),
+        Script {
+            distractor_r0: false,
+            other_complete: false,
+            r1: OutputKind::ALL.to_vec(),
+            r1_mask_again: Some(99.0),
+        },
+    );
+
+    let got = run_checker(
+        "e2e_check_first_wins",
+        &topics,
+        "r1",
+        Duration::from_secs(20),
+    )
+    .expect("all four outputs of r1 were published");
+
+    assert_eq!(got.request_id, "r1");
+    let mask = got.mask_comparison.expect("mask comparison");
+    assert_eq!(mask.request_id, "r1");
+    assert_eq!(mask.items.len(), 1);
+    assert_eq!(mask.items[0].centroid_distance, 12.0);
+    assert_eq!(mask.items[0].non_overlap_pixels, 340);
+    assert_eq!(
+        got.object_geometry.expect("object geometry").request_id,
+        "r1"
+    );
+    assert_eq!(got.object_pose.expect("object pose").request_id, "r1");
+    assert_eq!(
+        got.pose_comparison.expect("pose comparison").request_id,
+        "r1"
+    );
 }
