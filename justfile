@@ -1,4 +1,4 @@
-e2e_image := "vision_system-e2e-check:dev"
+e2e_image := "vision_system-e2e-check:" + `sh scripts/e2e-image-tag.sh`
 
 default:
     @just --list
