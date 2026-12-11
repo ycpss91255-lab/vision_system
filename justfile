@@ -3,12 +3,15 @@ e2e_image := "vision_system-e2e-check:dev"
 default:
     @just --list
 
-test: test-structure test-e2e-check
+test: test-structure test-e2e-check lint
 
 test-structure: (_unittest "tests/structure")
 
 test-e2e-check: e2e-check-image
     docker run --rm -v "$PWD/e2e":/src/e2e:ro {{e2e_image}}
+
+lint: e2e-check-image
+    docker run --rm -v "$PWD/e2e":/src/e2e:ro {{e2e_image}} e2e-lint
 
 e2e-check-image:
     docker build -t {{e2e_image}} -f e2e/Dockerfile e2e

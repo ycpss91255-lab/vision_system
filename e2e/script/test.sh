@@ -20,9 +20,3 @@ colcon build --base-paths src --packages-select e2e_check --event-handlers conso
 
 echo "== cargo test (e2e_core, e2e_check)"
 cargo test --workspace --locked --no-fail-fast --manifest-path "${ws}/src/e2e/Cargo.toml"
-
-echo "== cargo fmt --check"
-cargo fmt --all --check --manifest-path "${ws}/src/e2e/Cargo.toml"
-
-echo "== cargo clippy (warnings are errors)"
-cargo clippy --workspace --all-targets --locked --manifest-path "${ws}/src/e2e/Cargo.toml" -- -D warnings
