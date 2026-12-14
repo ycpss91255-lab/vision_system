@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "ros"]
+members = ["core", "ros", "image_publisher"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 e2e_core = { path = "core" }
+png = "0.17"
 rclrs = "0.8"
 ros-env = "0.3"
 serde = { version = "1", features = ["derive"] }
