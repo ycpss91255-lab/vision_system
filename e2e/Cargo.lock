@@ -665,6 +665,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "prompt_publisher"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "png",
+ "rclrs",
+ "ros-env",
+ "serde",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
