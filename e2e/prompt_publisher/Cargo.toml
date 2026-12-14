@@ -15,9 +15,6 @@ ros-env.workspace = true
 serde.workspace = true
 toml.workspace = true
 
-[dev-dependencies]
-png.workspace = true
-
 [[bin]]
 name = "prompt_publisher"
 path = "src/main.rs"
