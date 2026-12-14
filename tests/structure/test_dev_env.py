@@ -62,6 +62,11 @@ class TestDevEnvPins(unittest.TestCase):
         values = {k: v for _, k, v in parse_env(DEV_ENV) if k}
         self.assertEqual(values.get("VISION_PREPROCESS_TAG"), "v0.1.0-rc1")
 
+    def test_vision_segmentation_pinned_to_rc1(self):
+        self.assertTrue(DEV_ENV.is_file(), f"missing file: {DEV_ENV}")
+        values = {k: v for _, k, v in parse_env(DEV_ENV) if k}
+        self.assertEqual(values.get("VISION_SEGMENTATION_TAG"), "v0.1.0-rc1")
+
 
 class TestTagKeyRule(unittest.TestCase):
     def test_examples(self):
