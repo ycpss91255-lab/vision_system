@@ -57,15 +57,15 @@ class TestDevTagValueRule(unittest.TestCase):
 
 
 class TestDevEnvPins(unittest.TestCase):
-    def test_vision_preprocess_pinned_to_rc1(self):
+    def setUp(self):
         self.assertTrue(DEV_ENV.is_file(), f"missing file: {DEV_ENV}")
-        values = {k: v for _, k, v in parse_env(DEV_ENV) if k}
-        self.assertEqual(values.get("VISION_PREPROCESS_TAG"), "v0.1.0-rc1")
+        self.values = {k: v for _, k, v in parse_env(DEV_ENV) if k}
+
+    def test_vision_preprocess_pinned_to_rc1(self):
+        self.assertEqual(self.values.get("VISION_PREPROCESS_TAG"), "v0.1.0-rc1")
 
     def test_vision_segmentation_pinned_to_rc1(self):
-        self.assertTrue(DEV_ENV.is_file(), f"missing file: {DEV_ENV}")
-        values = {k: v for _, k, v in parse_env(DEV_ENV) if k}
-        self.assertEqual(values.get("VISION_SEGMENTATION_TAG"), "v0.1.0-rc1")
+        self.assertEqual(self.values.get("VISION_SEGMENTATION_TAG"), "v0.1.0-rc1")
 
 
 class TestTagKeyRule(unittest.TestCase):
