@@ -2,6 +2,13 @@
 
 use e2e_core::*;
 
+pub const FOUR_LINE_OUTPUTS: &[OutputKind] = &[
+    OutputKind::MaskComparison,
+    OutputKind::ObjectGeometry,
+    OutputKind::ObjectPose,
+    OutputKind::PoseComparison,
+];
+
 pub fn mask(centroid_distance: f64, non_overlap_pixels: i64) -> MaskComparisonSummary {
     MaskComparisonSummary {
         prompt_name_a: "a".into(),

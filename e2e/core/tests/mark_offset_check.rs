@@ -179,7 +179,7 @@ fn an_empty_request_id_is_a_violation_for_mark_offset_too() {
 #[test]
 fn line_outputs_requested_alone_ignore_a_missing_mark_offset() {
     assert_eq!(
-        check_requested(&collected_ok(), &expected(), &OutputKind::ALL),
+        check_requested(&collected_ok(), &expected(), FOUR_LINE_OUTPUTS),
         vec![]
     );
 }
@@ -201,20 +201,15 @@ fn a_requested_line_output_missing_is_still_reported() {
 }
 
 #[test]
-fn check_without_a_request_list_keeps_requiring_the_four_line_outputs() {
+fn requesting_the_four_line_outputs_reports_a_missing_one() {
     let mut c = collected_ok();
     c.object_pose = None;
     assert_eq!(
-        check(&c, &Expected::default()),
+        check_requested(&c, &Expected::default(), FOUR_LINE_OUTPUTS),
         vec![Violation::Missing {
             output: OutputKind::ObjectPose
         }]
     );
-}
-
-#[test]
-fn check_without_a_request_list_does_not_require_mark_offset() {
-    assert_eq!(check(&collected_ok(), &Expected::default()), vec![]);
 }
 
 fn assert_message_contains(v: Violation, parts: &[&str]) {
@@ -327,7 +322,7 @@ fn a_mark_offset_status_checked_but_not_requested_is_a_violation() {
     let mut e = expected();
     e.mark_offset.status = Some(0);
     assert_eq!(
-        check(&collected_ok(), &e),
+        check_requested(&collected_ok(), &e, FOUR_LINE_OUTPUTS),
         vec![Violation::UnrequestedCheck {
             output: OutputKind::MarkOffset
         }]
@@ -339,7 +334,7 @@ fn a_mark_checked_but_mark_offset_not_requested_is_a_violation() {
     let mut e = expected();
     e.mark_offset.marks = vec![mc("mark_a", "dx", 0.01, 0.002)];
     assert_eq!(
-        check_requested(&collected_ok(), &e, &OutputKind::ALL),
+        check_requested(&collected_ok(), &e, FOUR_LINE_OUTPUTS),
         vec![Violation::UnrequestedCheck {
             output: OutputKind::MarkOffset
         }]
@@ -421,7 +416,7 @@ fn an_unrequested_line_output_with_another_request_id_is_ignored() {
 fn an_unrequested_mark_offset_with_another_request_id_is_ignored() {
     let mut c = collected_ok();
     c.mark_offset = mark_offset("r0", 9, vec![mark("mark_a", 0.01)]);
-    assert_eq!(check(&c, &expected()), vec![]);
+    assert_eq!(check_requested(&c, &expected(), FOUR_LINE_OUTPUTS), vec![]);
 }
 
 fn parsed(text: &str) -> Expected {
@@ -482,7 +477,11 @@ fn a_mark_without_fields_next_to_checked_marks_is_still_checked() {
 #[test]
 fn a_mark_without_fields_but_mark_offset_not_requested_is_a_violation() {
     assert_eq!(
-        check(&collected_ok(), &parsed("[mark_offset.marks.mark_a]\n")),
+        check_requested(
+            &collected_ok(),
+            &parsed("[mark_offset.marks.mark_a]\n"),
+            FOUR_LINE_OUTPUTS
+        ),
         vec![Violation::UnrequestedCheck {
             output: OutputKind::MarkOffset
         }]
