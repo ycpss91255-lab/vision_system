@@ -135,6 +135,10 @@ class TestMvp2dPipeline(unittest.TestCase):
         self.assertIn(port, ports, f"{endpoint}: not an {side[:-1]} port")
         return ports[port]
 
+    def _assert_timeout(self, value):
+        self.assertIs(type(value), int, "timeout_ms must be an integer")
+        self.assertGreater(value, 0)
+
     def test_only_known_sections_and_keys(self):
         self.assertLessEqual(set(self.config), TOP_KEYS)
         self.assertLessEqual(set(self.config["pipeline"]), PIPELINE_KEYS)
@@ -155,8 +159,7 @@ class TestMvp2dPipeline(unittest.TestCase):
         p = self.config["pipeline"]
         self.assertEqual(p["name"], "mvp_2d")
         self.assertIn(p["mode"], MODES)
-        self.assertIsInstance(p["timeout_ms"], int)
-        self.assertGreater(p["timeout_ms"], 0)
+        self._assert_timeout(p["timeout_ms"])
         self.assertNotIn("select_by", p)
         self.assertNotIn("default_branch", p)
 
@@ -170,7 +173,7 @@ class TestMvp2dPipeline(unittest.TestCase):
                 if "mode" in s:
                     self.assertIn(s["mode"], MODES)
                 if "timeout_ms" in s:
-                    self.assertGreater(s["timeout_ms"], 0)
+                    self._assert_timeout(s["timeout_ms"])
                 self.assertNotIn("branch", s)
 
     def test_wires(self):
