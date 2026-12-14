@@ -72,3 +72,18 @@ fn a_ros_initialisation_error_exits_with_one() {
     let output = with_config(&config, &["--ros-args", "-r"]);
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
 }
+
+#[test]
+fn an_invalid_topic_exits_with_two_naming_prompt_and_topic() {
+    let dir = scratch("exit_invalid_topic");
+    let a = fixture(&dir, "mark_a", "/pp_exit/mark_a", 2, 2, 1);
+    let b = fixture(&dir, "mark_b", "/pp_exit/bad topic", 2, 2, 2);
+    let config = dir.join("prompts.toml");
+    write_config(&config, &[entry(&a), entry(&b)]);
+
+    let output = with_config(&config, &[]);
+    let text = stderr(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("mark_b"), "{text}");
+    assert!(text.contains("/pp_exit/bad topic"), "{text}");
+}

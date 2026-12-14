@@ -489,3 +489,52 @@ fn a_grey_alpha_mask_uses_its_grey_channel_thresholded() {
     let loaded = load(&config).expect("grey + alpha mask is accepted");
     assert_eq!(loaded[0].prompt.mask.data, vec![0, 255]);
 }
+
+fn with_topic(topic: &str) -> String {
+    TWO.replace("\"/prompts/mark_b\"", &format!("{topic:?}"))
+}
+
+#[test]
+fn an_invalid_topic_is_an_error_naming_the_prompt_and_topic() {
+    for topic in [
+        "",
+        "bad topic",
+        "/prompts//mark_b",
+        "/prompts/mark_b/",
+        "/prompts/1mark",
+        "~mark_b",
+        "/prompts/~mark_b",
+        "/prompts/{node}",
+        "/prompts/mark-b",
+    ] {
+        let err = parse_config(&with_topic(topic)).expect_err(topic);
+        let text = err.to_string();
+        assert!(text.contains("mark_b"), "{topic:?}: {text}");
+        assert!(text.contains(&format!("{topic:?}")), "{topic:?}: {text}");
+    }
+}
+
+#[test]
+fn valid_topic_forms_are_accepted() {
+    for topic in [
+        "/prompts/mark_b",
+        "prompts/mark_b",
+        "mark_b",
+        "~/mark_b",
+        "/a_1/B2",
+    ] {
+        parse_config(&with_topic(topic)).unwrap_or_else(|e| panic!("{topic:?}: {e}"));
+    }
+}
+
+#[test]
+fn an_invalid_topic_in_any_entry_rejects_the_whole_config_through_load() {
+    let dir = scratch("invalid_topic_load");
+    let a = fixture(&dir, "mark_a", "/prompts/mark_a", 2, 2, 1);
+    let b = fixture(&dir, "mark_b", "bad topic", 2, 2, 2);
+    let config = dir.join("prompts.toml");
+    write_config(&config, &[entry(&a), entry(&b)]);
+
+    let err = load(&config).expect_err("one invalid topic rejects every prompt");
+    assert!(err.to_string().contains("mark_b"), "{err}");
+}
