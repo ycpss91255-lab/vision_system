@@ -251,7 +251,7 @@ fn publisher_offers_best_effort_volatile() {
 #[test]
 fn camera_info_shares_image_stamp_and_frame_id() {
     let dir = frames_dir("publish_info");
-    let yaml = dir.join("camera_info.yaml");
+    let yaml = scratch("publish_info_yaml").join("camera_info.yaml");
     write_camera_info(&yaml);
     let mut args = args("ip_info", &dir, 20.0);
     args.camera_info = Some(yaml);
