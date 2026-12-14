@@ -72,7 +72,7 @@ e2e_check --expected <expected.toml> --timeout-secs <n>
   [--ros-args ...]
 ```
 
-每個選項都必填；`--output` 可以重複、至少給一個，`<name>` 是 `mask_comparison`、`object_geometry`、`object_pose`、`pose_comparison`、`mark_offset` 其中之一，例如 `--output mark_offset=/node_b/mark_offset`。名稱重複、不認得、缺少 `=<topic>` 或 topic 是空字串都算參數錯誤，訊息會點名。`--ros-args` 之後交給 ROS。結束碼：0 通過，1 有違規、逾時、請求被拒、服務不存在或 ROS 錯誤，2 參數或 `expected.toml` 錯誤。
+每個選項都必填；`--output` 可以重複、至少給一個，`<name>` 是 `mask_comparison`、`object_geometry`、`object_pose`、`pose_comparison`、`mark_offset` 其中之一，例如 `--output mark_offset=/node_b/mark_offset`。名稱重複、不認得、缺少 `=<topic>`、topic 是空字串，或兩個 `--output` 指到同一個 topic，都算參數錯誤，訊息會點名 `--output` 和出錯的名稱或 topic。`--ros-args` 之後交給 ROS。結束碼：0 通過，1 有違規、逾時、請求被拒、服務不存在或 ROS 錯誤，2 參數或 `expected.toml` 錯誤。
 
 測試一律在 Docker 內執行：結構測試用 `python:3.12-slim`（只用標準函式庫），e2e 檢查程式用 `e2e/Dockerfile` 建的映像。
 
