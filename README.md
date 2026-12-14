@@ -29,6 +29,22 @@ distance = { value = 0.05, tol = 0.005 }
 
 段落是 `mask_comparison`、`object_geometry`、`object_pose`、`pose_comparison`，欄位是該輸出摘要的數值欄位（不含 prompt 名稱）。單位：mask_comparison 是 pixel（NaN 或 -1 表示沒算），其他三個是相機座標系的公尺；pose_comparison 是量測值減目標值。
 
+`mark_offset`（`vision_interfaces/MarkOffsetResult`）一則訊息就是一份摘要，寫法不同：
+
+```toml
+[mark_offset]
+status = 0
+
+[mark_offset.marks.mark_a]
+dx = { value = 0.01, tol = 0.002 }
+feature_col_px = { value = 320, tol = 4 }
+```
+
+- `status` 是 0–255 的整數，必須完全相等；不寫就不檢查 status。不符時訊息會附上 `reason`。
+- `marks.<prompt_name>` 底下的欄位是 `dx`、`dy`、`dz`、`scale_m_per_px`、`feature_row_px`、`feature_col_px`，沿用 `{ value, tol }` 的規則。
+- 可以只寫 `status`，也可以只寫 `marks`。`[mark_offset]` 底下除了 `status` 和 `marks` 以外的鍵、超出範圍或不是整數的 `status` 都算解析錯誤。
+- 檢查的 prompt_name 不在收到的 `marks` 裡算錯，同一個 prompt_name 只報一次；收到的 `marks` 裡同一個 prompt_name 出現多次、而 `expected.toml` 又檢查它，也算錯（不知道要比哪一筆）。訊息都會寫出 prompt_name 和欄位名稱。
+
 比對規則：
 
 - 請求編號由排程器產生，從 `Run` 回應的 `request_id` 取得，檢查程式不自己產生。編號是空字串直接判錯，因為沒有東西能把輸出綁到同一個請求。
