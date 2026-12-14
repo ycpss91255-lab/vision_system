@@ -9,11 +9,11 @@ module = "frame_source"
 
 [[step]]
 name = "seg_a"
-module = "seggpt_ros"
+module = "seggpt"
 
 [[step]]
 name = "seg_b"
-module = "seggpt_ros"
+module = "seggpt"
 
 [[step]]
 name = "offset"
