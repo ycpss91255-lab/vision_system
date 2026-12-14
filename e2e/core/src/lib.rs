@@ -6,6 +6,7 @@ pub enum OutputKind {
     ObjectGeometry,
     ObjectPose,
     PoseComparison,
+    MarkOffset,
 }
 
 impl OutputKind {
@@ -22,6 +23,7 @@ impl OutputKind {
             OutputKind::ObjectGeometry => "object_geometry",
             OutputKind::ObjectPose => "object_pose",
             OutputKind::PoseComparison => "pose_comparison",
+            OutputKind::MarkOffset => todo!(),
         }
     }
 
@@ -45,6 +47,7 @@ impl OutputKind {
             ],
             OutputKind::ObjectPose => &["position_x", "position_y", "position_z"],
             OutputKind::PoseComparison => &["dx", "dy", "dz", "distance"],
+            OutputKind::MarkOffset => todo!(),
         }
     }
 
@@ -155,6 +158,25 @@ pub struct PoseComparisonSummary {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct MarkSummary {
+    pub prompt_name: String,
+    pub dx: f64,
+    pub dy: f64,
+    pub dz: f64,
+    pub scale_m_per_px: f64,
+    pub feature_row_px: f64,
+    pub feature_col_px: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarkOffsetSummary {
+    pub request_id: String,
+    pub status: i64,
+    pub reason: String,
+    pub marks: Vec<MarkSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Output<T> {
     pub request_id: String,
     pub items: Vec<T>,
@@ -167,6 +189,7 @@ pub struct Collected {
     pub object_geometry: Option<Output<ObjectGeometrySummary>>,
     pub object_pose: Option<Output<ObjectPoseSummary>>,
     pub pose_comparison: Option<Output<PoseComparisonSummary>>,
+    pub mark_offset: Option<MarkOffsetSummary>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -177,9 +200,24 @@ pub struct FieldCheck {
     pub tol: f64,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarkCheck {
+    pub prompt_name: String,
+    pub field: String,
+    pub value: f64,
+    pub tol: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MarkOffsetExpected {
+    pub status: Option<i64>,
+    pub marks: Vec<MarkCheck>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Expected {
     pub checks: Vec<FieldCheck>,
+    pub mark_offset: MarkOffsetExpected,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -240,7 +278,10 @@ impl Expected {
                 });
             }
         }
-        Ok(Expected { checks })
+        Ok(Expected {
+            checks,
+            mark_offset: MarkOffsetExpected::default(),
+        })
     }
 }
 
@@ -269,6 +310,25 @@ pub enum Violation {
     NotANumber {
         output: OutputKind,
         index: usize,
+        field: String,
+    },
+    StatusMismatch {
+        expected: i64,
+        actual: i64,
+        reason: String,
+    },
+    MarkMissing {
+        prompt_name: String,
+    },
+    MarkOutOfTolerance {
+        prompt_name: String,
+        field: String,
+        actual: f64,
+        expected: f64,
+        tol: f64,
+    },
+    MarkNotANumber {
+        prompt_name: String,
         field: String,
     },
 }
@@ -300,6 +360,10 @@ impl fmt::Display for Violation {
                 index,
                 field,
             } => write!(f, "{output}[{index}].{field} is NaN"),
+            Violation::StatusMismatch { .. }
+            | Violation::MarkMissing { .. }
+            | Violation::MarkOutOfTolerance { .. }
+            | Violation::MarkNotANumber { .. } => todo!(),
         }
     }
 }
@@ -338,6 +402,15 @@ pub fn check(collected: &Collected, expected: &Expected) -> Vec<Violation> {
         &mut violations,
     );
     violations
+}
+
+pub fn check_requested(
+    collected: &Collected,
+    expected: &Expected,
+    requested: &[OutputKind],
+) -> Vec<Violation> {
+    let _ = (collected, expected, requested);
+    todo!()
 }
 
 fn check_output<T: Fields>(

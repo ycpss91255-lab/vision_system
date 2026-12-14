@@ -191,6 +191,7 @@ fn an_empty_request_id_is_a_violation() {
         object_geometry: out("", vec![geometry()]),
         object_pose: out("", vec![pose()]),
         pose_comparison: out("", vec![pose_cmp(0.05)]),
+        mark_offset: None,
     };
     assert_eq!(check(&c, &expected()), vec![Violation::EmptyRequestId]);
 }

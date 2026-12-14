@@ -1,0 +1,289 @@
+mod common;
+
+use common::*;
+use e2e_core::*;
+
+const ONLY_MARK: &[OutputKind] = &[OutputKind::MarkOffset];
+
+fn two_marks() -> Option<MarkOffsetSummary> {
+    mark_offset("r1", 0, vec![mark("mark_a", 0.01), mark("mark_b", 0.03)])
+}
+
+#[test]
+fn a_matching_mark_offset_passes() {
+    let e = mark_expected(
+        Some(0),
+        vec![
+            mc("mark_a", "dx", 0.01, 0.002),
+            mc("mark_b", "dx", 0.03, 0.002),
+            mc("mark_b", "feature_row_px", 240.0, 0.0),
+        ],
+    );
+    assert_eq!(
+        check_requested(&mark_only(two_marks()), &e, ONLY_MARK),
+        vec![]
+    );
+}
+
+#[test]
+fn unrequested_line_outputs_missing_is_not_a_violation() {
+    assert_eq!(
+        check_requested(&mark_only(two_marks()), &Expected::default(), ONLY_MARK),
+        vec![]
+    );
+}
+
+#[test]
+fn a_status_mismatch_is_a_violation() {
+    let c = mark_only(mark_offset("r1", 2, vec![mark("mark_a", 0.01)]));
+    assert_eq!(
+        check_requested(&c, &mark_expected(Some(0), vec![]), ONLY_MARK),
+        vec![Violation::StatusMismatch {
+            expected: 0,
+            actual: 2,
+            reason: "synthetic reason".into(),
+        }]
+    );
+}
+
+#[test]
+fn status_is_not_checked_when_not_expected() {
+    let c = mark_only(mark_offset("r1", 5, vec![mark("mark_a", 0.01)]));
+    assert_eq!(
+        check_requested(&c, &mark_expected(None, vec![]), ONLY_MARK),
+        vec![]
+    );
+}
+
+#[test]
+fn an_expected_prompt_name_absent_from_marks_is_a_violation() {
+    let e = mark_expected(None, vec![mc("mark_c", "dx", 0.0, 0.1)]);
+    assert_eq!(
+        check_requested(&mark_only(two_marks()), &e, ONLY_MARK),
+        vec![Violation::MarkMissing {
+            prompt_name: "mark_c".into()
+        }]
+    );
+}
+
+#[test]
+fn an_absent_prompt_name_is_reported_once_for_several_fields() {
+    let e = mark_expected(
+        None,
+        vec![mc("mark_c", "dx", 0.0, 0.1), mc("mark_c", "dy", 0.0, 0.1)],
+    );
+    assert_eq!(
+        check_requested(&mark_only(two_marks()), &e, ONLY_MARK),
+        vec![Violation::MarkMissing {
+            prompt_name: "mark_c".into()
+        }]
+    );
+}
+
+#[test]
+fn a_mark_field_outside_tolerance_names_prompt_and_field() {
+    let e = mark_expected(None, vec![mc("mark_b", "dx", 0.01, 0.002)]);
+    assert_eq!(
+        check_requested(&mark_only(two_marks()), &e, ONLY_MARK),
+        vec![Violation::MarkOutOfTolerance {
+            prompt_name: "mark_b".into(),
+            field: "dx".into(),
+            actual: 0.03,
+            expected: 0.01,
+            tol: 0.002,
+        }]
+    );
+}
+
+#[test]
+fn a_mark_value_on_the_tolerance_boundary_passes() {
+    let e = mark_expected(None, vec![mc("mark_a", "feature_col_px", 316.0, 4.0)]);
+    assert_eq!(
+        check_requested(&mark_only(two_marks()), &e, ONLY_MARK),
+        vec![]
+    );
+}
+
+#[test]
+fn each_mark_field_is_compared() {
+    let a = mark("mark_a", 0.01);
+    for (field, actual) in [
+        ("dx", a.dx),
+        ("dy", a.dy),
+        ("dz", a.dz),
+        ("scale_m_per_px", a.scale_m_per_px),
+        ("feature_row_px", a.feature_row_px),
+        ("feature_col_px", a.feature_col_px),
+    ] {
+        let e = mark_expected(None, vec![mc("mark_a", field, actual + 10.0, 1.0)]);
+        assert_eq!(
+            check_requested(&mark_only(two_marks()), &e, ONLY_MARK),
+            vec![Violation::MarkOutOfTolerance {
+                prompt_name: "mark_a".into(),
+                field: field.into(),
+                actual,
+                expected: actual + 10.0,
+                tol: 1.0,
+            }],
+            "{field}"
+        );
+    }
+}
+
+#[test]
+fn a_nan_mark_field_is_a_violation() {
+    let c = mark_only(mark_offset("r1", 0, vec![mark("mark_a", f64::NAN)]));
+    let e = mark_expected(None, vec![mc("mark_a", "dx", 0.01, 0.002)]);
+    assert_eq!(
+        check_requested(&c, &e, ONLY_MARK),
+        vec![Violation::MarkNotANumber {
+            prompt_name: "mark_a".into(),
+            field: "dx".into(),
+        }]
+    );
+}
+
+#[test]
+fn a_requested_mark_offset_not_received_is_missing() {
+    assert_eq!(
+        check_requested(&mark_only(None), &mark_expected(Some(0), vec![]), ONLY_MARK),
+        vec![Violation::Missing {
+            output: OutputKind::MarkOffset
+        }]
+    );
+}
+
+#[test]
+fn a_mark_offset_with_another_request_id_is_a_violation() {
+    let c = mark_only(mark_offset("r0", 0, vec![mark("mark_a", 0.01)]));
+    assert_eq!(
+        check_requested(&c, &mark_expected(Some(0), vec![]), ONLY_MARK),
+        vec![Violation::RequestIdMismatch {
+            output: OutputKind::MarkOffset,
+            expected: "r1".into(),
+            actual: "r0".into(),
+        }]
+    );
+}
+
+#[test]
+fn an_empty_request_id_is_a_violation_for_mark_offset_too() {
+    let mut c = mark_only(mark_offset("", 0, vec![mark("mark_a", 0.01)]));
+    c.request_id = String::new();
+    assert_eq!(
+        check_requested(&c, &Expected::default(), ONLY_MARK),
+        vec![Violation::EmptyRequestId]
+    );
+}
+
+#[test]
+fn line_outputs_requested_alone_ignore_a_missing_mark_offset() {
+    assert_eq!(
+        check_requested(&collected_ok(), &expected(), &OutputKind::ALL),
+        vec![]
+    );
+}
+
+#[test]
+fn a_requested_line_output_missing_is_still_reported() {
+    let mut c = mark_only(two_marks());
+    c.pose_comparison = None;
+    assert_eq!(
+        check_requested(
+            &c,
+            &Expected::default(),
+            &[OutputKind::MarkOffset, OutputKind::PoseComparison]
+        ),
+        vec![Violation::Missing {
+            output: OutputKind::PoseComparison
+        }]
+    );
+}
+
+#[test]
+fn check_without_a_request_list_keeps_requiring_the_four_line_outputs() {
+    let mut c = collected_ok();
+    c.object_pose = None;
+    assert_eq!(
+        check(&c, &Expected::default()),
+        vec![Violation::Missing {
+            output: OutputKind::ObjectPose
+        }]
+    );
+}
+
+#[test]
+fn check_without_a_request_list_does_not_require_mark_offset() {
+    assert_eq!(check(&collected_ok(), &Expected::default()), vec![]);
+}
+
+fn assert_message_contains(v: Violation, parts: &[&str]) {
+    let msg = v.to_string();
+    for part in parts {
+        assert!(msg.contains(part), "{part:?} not in {msg:?}");
+    }
+}
+
+#[test]
+fn status_mismatch_message_names_status_values_and_reason() {
+    assert_message_contains(
+        Violation::StatusMismatch {
+            expected: 0,
+            actual: 7,
+            reason: "synthetic reason".into(),
+        },
+        &["mark_offset", "status", "0", "7", "synthetic reason"],
+    );
+}
+
+#[test]
+fn mark_missing_message_names_prompt_name() {
+    assert_message_contains(
+        Violation::MarkMissing {
+            prompt_name: "mark_c".into(),
+        },
+        &["mark_offset", "mark_c"],
+    );
+}
+
+#[test]
+fn mark_out_of_tolerance_message_names_prompt_field_and_numbers() {
+    assert_message_contains(
+        Violation::MarkOutOfTolerance {
+            prompt_name: "mark_b".into(),
+            field: "scale_m_per_px".into(),
+            actual: 0.75,
+            expected: 0.5,
+            tol: 0.125,
+        },
+        &[
+            "mark_offset",
+            "mark_b",
+            "scale_m_per_px",
+            "0.75",
+            "0.5",
+            "0.125",
+        ],
+    );
+}
+
+#[test]
+fn mark_nan_message_names_prompt_and_field() {
+    assert_message_contains(
+        Violation::MarkNotANumber {
+            prompt_name: "mark_a".into(),
+            field: "feature_row_px".into(),
+        },
+        &["mark_offset", "mark_a", "feature_row_px", "NaN"],
+    );
+}
+
+#[test]
+fn missing_mark_offset_message_names_it() {
+    assert_message_contains(
+        Violation::Missing {
+            output: OutputKind::MarkOffset,
+        },
+        &["mark_offset"],
+    );
+}
