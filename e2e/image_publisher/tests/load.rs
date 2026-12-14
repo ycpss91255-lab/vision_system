@@ -3,7 +3,7 @@ mod common;
 use std::fs;
 
 use common::{scratch, write_camera_info, write_png, write_png_as, HEIGHT, WIDTH};
-use e2e_image_publisher::{load_camera_info, load_frames, LoadError};
+use e2e_image_publisher::{load_camera_info, load_frames, Frame, LoadError};
 
 #[test]
 fn loads_single_png_as_rgb8() {
@@ -328,4 +328,46 @@ fn camera_info_io_error_is_reported_with_reason() {
     let reason = symlink_loop(&path);
     let err = load_camera_info(&path).unwrap_err();
     assert_io_error(&err, &path, &reason);
+}
+
+fn make_fifo(path: &std::path::Path) {
+    let status = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(status.success(), "mkfifo {}", path.display());
+}
+
+fn load_within_timeout(path: std::path::PathBuf) -> Result<Vec<Frame>, LoadError> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(load_frames(&path));
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(5))
+        .expect("load_frames blocked")
+}
+
+#[test]
+fn fifo_in_folder_is_named_without_blocking() {
+    let dir = scratch("fifo_folder");
+    write_png(&dir.join("frame_a.png"), 1);
+    let fifo = dir.join("frame_b.png");
+    make_fifo(&fifo);
+    let err = load_within_timeout(dir).unwrap_err();
+    assert!(
+        matches!(&err, LoadError::NotPng(p) if *p == fifo),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn fifo_input_is_named_as_not_png() {
+    let dir = scratch("fifo_input");
+    let fifo = dir.join("frame.png");
+    make_fifo(&fifo);
+    let err = load_within_timeout(fifo.clone()).unwrap_err();
+    assert!(
+        matches!(&err, LoadError::NotPng(p) if *p == fifo),
+        "{err:?}"
+    );
 }
