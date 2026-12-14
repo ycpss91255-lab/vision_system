@@ -538,3 +538,12 @@ fn an_invalid_topic_in_any_entry_rejects_the_whole_config_through_load() {
     let err = load(&config).expect_err("one invalid topic rejects every prompt");
     assert!(err.to_string().contains("mark_b"), "{err}");
 }
+
+#[test]
+fn a_shared_topic_is_an_error_naming_both_prompts() {
+    let err = parse_config(&with_topic("/prompts/mark_a")).expect_err("topics must be unique");
+    let text = err.to_string();
+    assert!(text.contains("mark_a"), "{text}");
+    assert!(text.contains("mark_b"), "{text}");
+    assert!(text.contains("\"/prompts/mark_a\""), "{text}");
+}
