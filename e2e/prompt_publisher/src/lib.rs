@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::File;
 use std::io::BufReader;
@@ -29,12 +29,29 @@ pub struct LoadedPrompt {
 
 #[derive(Debug)]
 pub enum ConfigError {
-    File { path: PathBuf, message: String },
-    Parse { message: String },
+    File {
+        path: PathBuf,
+        message: String,
+    },
+    Parse {
+        message: String,
+    },
     Empty,
-    DuplicateName { name: String },
-    InvalidTopic { name: String, topic: String },
-    SizeMismatch { name: String },
+    DuplicateName {
+        name: String,
+    },
+    InvalidTopic {
+        name: String,
+        topic: String,
+    },
+    SharedTopic {
+        first: String,
+        second: String,
+        topic: String,
+    },
+    SizeMismatch {
+        name: String,
+    },
 }
 
 impl fmt::Display for ConfigError {
@@ -47,6 +64,11 @@ impl fmt::Display for ConfigError {
             ConfigError::InvalidTopic { name, topic } => {
                 write!(f, "prompt {name:?}: invalid topic {topic:?}")
             }
+            ConfigError::SharedTopic {
+                first,
+                second,
+                topic,
+            } => write!(f, "prompts {first:?} and {second:?} share topic {topic:?}"),
             ConfigError::SizeMismatch { name } => {
                 write!(f, "prompt {name:?}: image and mask sizes differ")
             }
@@ -70,6 +92,7 @@ pub fn parse_config(text: &str) -> Result<Vec<PromptSpec>, ConfigError> {
         return Err(ConfigError::Empty);
     }
     let mut seen = HashSet::new();
+    let mut topics = HashMap::new();
     for spec in &file.prompt {
         if !seen.insert(spec.name.as_str()) {
             return Err(ConfigError::DuplicateName {
@@ -79,6 +102,13 @@ pub fn parse_config(text: &str) -> Result<Vec<PromptSpec>, ConfigError> {
         if !is_valid_topic(&spec.topic) {
             return Err(ConfigError::InvalidTopic {
                 name: spec.name.clone(),
+                topic: spec.topic.clone(),
+            });
+        }
+        if let Some(first) = topics.insert(spec.topic.as_str(), spec.name.as_str()) {
+            return Err(ConfigError::SharedTopic {
+                first: first.to_string(),
+                second: spec.name.clone(),
                 topic: spec.topic.clone(),
             });
         }
