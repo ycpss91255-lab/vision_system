@@ -488,3 +488,24 @@ fn a_mark_without_fields_but_mark_offset_not_requested_is_a_violation() {
         }]
     );
 }
+
+#[test]
+fn a_request_id_mismatch_hides_a_status_mismatch() {
+    let c = mark_only(mark_offset("r0", 2, vec![mark("mark_a", 0.01)]));
+    assert_eq!(
+        check_requested(&c, &mark_expected(Some(0), vec![]), ONLY_MARK),
+        vec![Violation::RequestIdMismatch {
+            output: OutputKind::MarkOffset,
+            expected: "r1".into(),
+            actual: "r0".into(),
+        }]
+    );
+}
+
+#[test]
+fn an_empty_request_list_reports_nothing_missing() {
+    assert_eq!(
+        check_requested(&mark_only(None), &Expected::default(), &[]),
+        vec![]
+    );
+}
