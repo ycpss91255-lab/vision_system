@@ -28,8 +28,8 @@ PORT_KEYS = {"port", "type"}
 
 EXPECTED_STEPS = {
     "frame_source": "frame_source",
-    "seg_a": "seggpt_ros",
-    "seg_b": "seggpt_ros",
+    "seg_a": "seggpt",
+    "seg_b": "seggpt",
     "offset": "geometry_compensation_ros",
 }
 EXPECTED_WIRES = {
@@ -41,6 +41,7 @@ EXPECTED_WIRES = {
 EXPECTED_OUTPUTS = {"mark_offset": "offset.result"}
 CAMERA_INPUT_PORTS = {"color"}
 PROMPT_TARGETS = {"seg_a.prompt", "seg_b.prompt"}
+SEGGPT_BASIS = "https://github.com/ycpss91255-lab/seggpt_ros/issues/3"
 
 
 def load_toml(path):
@@ -116,6 +117,12 @@ class TestMvp2dModuleFixtures(unittest.TestCase):
                 else:
                     self.assertTrue(entry["basis"].startswith("https://github.com/"),
                                     "暫定 needs a link to the decision")
+
+    def test_seggpt_source_points_to_decision(self):
+        entries = load_toml(SOURCES).get("module", [])
+        by_name = {e.get("name"): e for e in entries}
+        self.assertIn("seggpt", by_name)
+        self.assertEqual(by_name["seggpt"].get("basis"), SEGGPT_BASIS)
 
 
 class TestMvp2dPipeline(unittest.TestCase):
