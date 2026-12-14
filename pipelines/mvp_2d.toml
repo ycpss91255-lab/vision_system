@@ -1,0 +1,70 @@
+[pipeline]
+name = "mvp_2d"
+mode = "on_request"
+timeout_ms = 5000
+
+[[step]]
+name = "frame_source"
+module = "frame_source"
+
+[[step]]
+name = "seg_a"
+module = "seggpt_ros"
+
+[[step]]
+name = "seg_b"
+module = "seggpt_ros"
+
+[[step]]
+name = "offset"
+module = "geometry_compensation_ros"
+
+[[input]]
+name = "camera_color"
+topic = "/camera/color/image_raw"
+type = "sensor_msgs/msg/Image"
+to = "frame_source.color"
+
+[[input]]
+name = "camera_depth"
+topic = "/camera/depth/image_raw"
+type = "sensor_msgs/msg/Image"
+to = "frame_source.depth"
+
+[[input]]
+name = "camera_info"
+topic = "/camera/color/camera_info"
+type = "sensor_msgs/msg/CameraInfo"
+to = "frame_source.camera_info"
+
+[[input]]
+name = "prompt_a"
+topic = "/mvp_2d/prompt_a"
+type = "vision_interfaces/msg/Prompt"
+to = "seg_a.prompt"
+
+[[input]]
+name = "prompt_b"
+topic = "/mvp_2d/prompt_b"
+type = "vision_interfaces/msg/Prompt"
+to = "seg_b.prompt"
+
+[[wire]]
+from = "frame_source.frame"
+to = "seg_a.frame"
+
+[[wire]]
+from = "frame_source.frame"
+to = "seg_b.frame"
+
+[[wire]]
+from = "seg_a.segmentation"
+to = "offset.mark_a"
+
+[[wire]]
+from = "seg_b.segmentation"
+to = "offset.mark_b"
+
+[[output]]
+name = "mark_offset"
+from = "offset.result"
