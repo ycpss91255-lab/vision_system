@@ -628,6 +628,7 @@ dependencies = [
 name = "prompt_publisher"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "png",
  "rclrs",
  "ros-env",
