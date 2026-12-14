@@ -8,12 +8,9 @@ pub use e2e_core;
 pub use rclrs;
 
 use e2e_core::{Collected, OutputKind};
+use rclrs::rosidl_runtime_rs::Message;
 use rclrs::{Executor, IntoPrimitiveOptions, Node, Promise, QoSProfile, RclrsError, SpinOptions};
 use ros_env::pipeline_scheduler_msgs::srv::{Run, Run_Request, Run_Response};
-use ros_env::vision_interfaces::msg::{
-    MarkOffsetResult, MaskComparisonArray, ObjectGeometryArray, ObjectPoseArray,
-    PoseComparisonArray,
-};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Topics(pub Vec<(OutputKind, String)>);
@@ -264,65 +261,75 @@ fn new_pending(target: Option<&str>) -> Pending {
     }))
 }
 
+fn subscription<M: Message, T: Send + 'static>(
+    node: &Node,
+    topic: &str,
+    pending: &Pending,
+    convert: fn(&M) -> T,
+    request_id: fn(&T) -> &str,
+    slot: fn(&mut Collected) -> &mut Option<T>,
+) -> Result<Box<dyn Any>, RclrsError> {
+    let pending = pending.clone();
+    Ok(Box::new(node.create_subscription(
+        topic.qos(qos()),
+        move |msg: M| {
+            let value = convert(&msg);
+            store(&pending, request_id(&value).to_string(), value, slot)
+        },
+    )?))
+}
+
 fn subscribe(
     node: &Node,
     topics: &Topics,
     pending: &Pending,
 ) -> Result<Vec<Box<dyn Any>>, RclrsError> {
-    let mut subscriptions: Vec<Box<dyn Any>> = Vec::new();
-    for (kind, topic) in &topics.0 {
-        let p = pending.clone();
-        let options = topic.as_str().qos(qos());
-        let subscription: Box<dyn Any> = match kind {
-            OutputKind::MaskComparison => Box::new(node.create_subscription(
-                options,
-                move |msg: MaskComparisonArray| {
-                    let output = convert::mask_comparison(&msg);
-                    store(&p, output.request_id.clone(), output, |c| {
-                        &mut c.mask_comparison
-                    })
-                },
-            )?),
-            OutputKind::ObjectGeometry => Box::new(node.create_subscription(
-                options,
-                move |msg: ObjectGeometryArray| {
-                    let output = convert::object_geometry(&msg);
-                    store(&p, output.request_id.clone(), output, |c| {
-                        &mut c.object_geometry
-                    })
-                },
-            )?),
-            OutputKind::ObjectPose => Box::new(node.create_subscription(
-                options,
-                move |msg: ObjectPoseArray| {
-                    let output = convert::object_pose(&msg);
-                    store(&p, output.request_id.clone(), output, |c| {
-                        &mut c.object_pose
-                    })
-                },
-            )?),
-            OutputKind::PoseComparison => Box::new(node.create_subscription(
-                options,
-                move |msg: PoseComparisonArray| {
-                    let output = convert::pose_comparison(&msg);
-                    store(&p, output.request_id.clone(), output, |c| {
-                        &mut c.pose_comparison
-                    })
-                },
-            )?),
-            OutputKind::MarkOffset => Box::new(node.create_subscription(
-                options,
-                move |msg: MarkOffsetResult| {
-                    let summary = convert::mark_offset(&msg);
-                    store(&p, summary.request_id.clone(), summary, |c| {
-                        &mut c.mark_offset
-                    })
-                },
-            )?),
-        };
-        subscriptions.push(subscription);
-    }
-    Ok(subscriptions)
+    topics
+        .0
+        .iter()
+        .map(|(kind, topic)| match kind {
+            OutputKind::MaskComparison => subscription(
+                node,
+                topic,
+                pending,
+                convert::mask_comparison,
+                |o| &o.request_id,
+                |c| &mut c.mask_comparison,
+            ),
+            OutputKind::ObjectGeometry => subscription(
+                node,
+                topic,
+                pending,
+                convert::object_geometry,
+                |o| &o.request_id,
+                |c| &mut c.object_geometry,
+            ),
+            OutputKind::ObjectPose => subscription(
+                node,
+                topic,
+                pending,
+                convert::object_pose,
+                |o| &o.request_id,
+                |c| &mut c.object_pose,
+            ),
+            OutputKind::PoseComparison => subscription(
+                node,
+                topic,
+                pending,
+                convert::pose_comparison,
+                |o| &o.request_id,
+                |c| &mut c.pose_comparison,
+            ),
+            OutputKind::MarkOffset => subscription(
+                node,
+                topic,
+                pending,
+                convert::mark_offset,
+                |m| &m.request_id,
+                |c| &mut c.mark_offset,
+            ),
+        })
+        .collect()
 }
 
 fn spin_slice(executor: &mut Executor, deadline: Instant) -> Result<bool, RclrsError> {
