@@ -23,6 +23,20 @@ pub struct Frame {
     pub data: Vec<u8>,
 }
 
+impl Frame {
+    fn to_image(&self, header: Header) -> Image {
+        Image {
+            header,
+            height: self.height,
+            width: self.width,
+            encoding: "rgb8".into(),
+            is_bigendian: 0,
+            step: self.width * 3,
+            data: self.data.clone(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum LoadError {
     NotFound(PathBuf),
@@ -222,15 +236,7 @@ pub fn run(node: &Node, args: &cli::Args, stop: &AtomicBool) -> Result<(), RunEr
         };
         let frame = &frames[index];
         index = (index + 1) % frames.len();
-        image_pub.publish(Image {
-            header: header.clone(),
-            height: frame.height,
-            width: frame.width,
-            encoding: "rgb8".into(),
-            is_bigendian: 0,
-            step: frame.width * 3,
-            data: frame.data.clone(),
-        })?;
+        image_pub.publish(frame.to_image(header.clone()))?;
         if let Some((publisher, info)) = &info_pub {
             publisher.publish(CameraInfo {
                 header,
