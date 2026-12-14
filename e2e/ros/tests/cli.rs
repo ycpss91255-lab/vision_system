@@ -197,3 +197,15 @@ fn an_output_with_an_empty_name_is_an_error_naming_the_option() {
         cli::parse(with_outputs(&["mark_offset=/t/d", "=/t"])).expect_err("name must not be empty");
     assert!(err.contains("--output"), "{err}");
 }
+
+#[test]
+fn two_outputs_on_the_same_topic_are_an_error_naming_the_option_and_topic() {
+    let err = cli::parse(with_outputs(&[
+        "mask_comparison=/t/shared",
+        "object_pose=/t/c",
+        "mark_offset=/t/shared",
+    ]))
+    .expect_err("each output needs its own topic");
+    assert!(err.contains("--output"), "{err}");
+    assert!(err.contains("/t/shared"), "{err}");
+}

@@ -168,3 +168,30 @@ fn checking_an_output_that_was_not_specified_fails() {
     assert!(stdout.contains("not requested"), "{stdout}");
     assert!(stderr.contains("1 violation"), "{stderr}");
 }
+
+#[test]
+fn two_outputs_on_the_same_topic_exit_with_two_naming_the_topic() {
+    let expected = expected_file("e2e_bin_same_topic", "[mark_offset]\nstatus = 0\n");
+    let out = Command::new(env!("CARGO_BIN_EXE_e2e_check"))
+        .args([
+            "--expected",
+            expected.to_str().unwrap(),
+            "--timeout-secs",
+            "1",
+            "--output",
+            "object_pose=/e2e_bin_same_topic/shared",
+            "--output",
+            "mark_offset=/e2e_bin_same_topic/shared",
+            "--pipeline",
+            "pipeline_a",
+            "--run-service",
+            "/e2e_bin_same_topic/run",
+        ])
+        .output()
+        .expect("run e2e_check");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+
+    assert_eq!(out.status.code(), Some(2), "stderr:\n{stderr}");
+    assert!(stderr.contains("--output"), "{stderr}");
+    assert!(stderr.contains("/e2e_bin_same_topic/shared"), "{stderr}");
+}
