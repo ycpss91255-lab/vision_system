@@ -14,6 +14,7 @@ use ros_env::vision_interfaces::msg::Prompt;
 use serde::Deserialize;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PromptSpec {
     pub name: String,
     pub image: PathBuf,
@@ -32,6 +33,10 @@ pub enum ConfigError {
     File {
         path: PathBuf,
         message: String,
+    },
+    Config {
+        path: PathBuf,
+        source: Box<ConfigError>,
     },
     Parse {
         message: String,
@@ -58,6 +63,7 @@ impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ConfigError::File { path, message } => write!(f, "{}: {message}", path.display()),
+            ConfigError::Config { path, source } => write!(f, "{}: {source}", path.display()),
             ConfigError::Parse { message } => write!(f, "invalid config: {message}"),
             ConfigError::Empty => write!(f, "config has no [[prompt]] entry"),
             ConfigError::DuplicateName { name } => write!(f, "duplicate prompt name {name:?}"),
@@ -79,6 +85,7 @@ impl fmt::Display for ConfigError {
 impl std::error::Error for ConfigError {}
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ConfigFile {
     #[serde(default)]
     prompt: Vec<PromptSpec>,
@@ -227,7 +234,11 @@ pub fn load(config: &Path) -> Result<Vec<LoadedPrompt>, ConfigError> {
         message: e.to_string(),
     })?;
     let base = config.parent().unwrap_or(Path::new(""));
-    parse_config(&text)?
+    parse_config(&text)
+        .map_err(|e| ConfigError::Config {
+            path: config.to_path_buf(),
+            source: Box::new(e),
+        })?
         .into_iter()
         .map(|spec| load_prompt(spec, base))
         .collect()
