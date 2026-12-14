@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "ros"]
+members = ["core", "ros", "prompt_publisher"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,5 +13,6 @@ publish = false
 e2e_core = { path = "core" }
 rclrs = "0.8"
 ros-env = "0.3"
+png = "0.18"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
