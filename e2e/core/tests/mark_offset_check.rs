@@ -423,3 +423,68 @@ fn an_unrequested_mark_offset_with_another_request_id_is_ignored() {
     c.mark_offset = mark_offset("r0", 9, vec![mark("mark_a", 0.01)]);
     assert_eq!(check(&c, &expected()), vec![]);
 }
+
+fn parsed(text: &str) -> Expected {
+    Expected::parse(text).expect("valid expected.toml")
+}
+
+#[test]
+fn a_mark_without_fields_that_is_absent_is_missing() {
+    let e = parsed("[mark_offset.marks.mark_c]\n");
+    assert_eq!(
+        check_requested(&mark_only(two_marks()), &e, ONLY_MARK),
+        vec![Violation::MarkMissing {
+            prompt_name: "mark_c".into()
+        }]
+    );
+}
+
+#[test]
+fn a_mark_without_fields_that_is_duplicated_is_a_violation() {
+    let c = mark_only(mark_offset(
+        "r1",
+        0,
+        vec![mark("mark_a", 0.01), mark("mark_a", 0.5)],
+    ));
+    assert_eq!(
+        check_requested(&c, &parsed("[mark_offset.marks.mark_a]\n"), ONLY_MARK),
+        vec![Violation::DuplicateMark {
+            prompt_name: "mark_a".into()
+        }]
+    );
+}
+
+#[test]
+fn a_mark_without_fields_that_is_present_once_passes() {
+    assert_eq!(
+        check_requested(
+            &mark_only(two_marks()),
+            &parsed("[mark_offset.marks.mark_a]\n"),
+            ONLY_MARK
+        ),
+        vec![]
+    );
+}
+
+#[test]
+fn a_mark_without_fields_next_to_checked_marks_is_still_checked() {
+    let e = parsed(
+        "[mark_offset.marks.mark_a]\ndx = { value = 0.01, tol = 0.002 }\n\n[mark_offset.marks.mark_c]\n",
+    );
+    assert_eq!(
+        check_requested(&mark_only(two_marks()), &e, ONLY_MARK),
+        vec![Violation::MarkMissing {
+            prompt_name: "mark_c".into()
+        }]
+    );
+}
+
+#[test]
+fn a_mark_without_fields_but_mark_offset_not_requested_is_a_violation() {
+    assert_eq!(
+        check(&collected_ok(), &parsed("[mark_offset.marks.mark_a]\n")),
+        vec![Violation::UnrequestedCheck {
+            output: OutputKind::MarkOffset
+        }]
+    );
+}
