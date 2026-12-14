@@ -163,10 +163,7 @@ fn decode(path: &Path) -> Result<Pixels, ConfigError> {
             "unsupported bit depth {depth:?}, expected 8"
         )));
     }
-    let size = reader
-        .output_buffer_size()
-        .ok_or_else(|| file_error("image too large".into()))?;
-    let mut data = vec![0; size];
+    let mut data = vec![0; reader.output_buffer_size()];
     let info = reader
         .next_frame(&mut data)
         .map_err(|e| file_error(e.to_string()))?;
