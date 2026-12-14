@@ -1,10 +1,10 @@
 [[module]]
 name = "frame_source"
-status = "暫定"
+status = "固定"
 repo = "ycpss91255-lab/vision_preprocess"
-ref = "fc8594414e4ac2bf269641d8c7b308eded0518aa"
+ref = "v0.1.0-rc1"
 path = "modules/frame_source/module.toml"
-basis = "https://github.com/ycpss91255-lab/vision_system/issues/28#issuecomment-7696182463"
+basis = "https://github.com/ycpss91255-lab/vision_preprocess/issues/24#issuecomment-7698229721"
 
 [[module]]
 name = "seggpt_ros"
