@@ -66,7 +66,7 @@ impl OutputKind {
         }
     }
 
-    fn from_name(name: &str) -> Option<OutputKind> {
+    pub fn from_name(name: &str) -> Option<OutputKind> {
         OutputKind::ALL.into_iter().find(|k| k.name() == name)
     }
 }

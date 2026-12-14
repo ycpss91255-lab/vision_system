@@ -198,3 +198,10 @@ fn a_missing_run_service_is_an_error_naming_it() {
     let err = cli::parse(without("--run-service")).expect_err("run service is required");
     assert!(err.contains("--run-service"), "{err}");
 }
+
+#[test]
+fn an_output_with_an_empty_topic_is_an_error_naming_the_option() {
+    let err = cli::parse(with_outputs(&["object_pose=/t/c", "mark_offset="]))
+        .expect_err("topic must not be empty");
+    assert!(err.contains("--output"), "{err}");
+}
