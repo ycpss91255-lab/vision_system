@@ -16,7 +16,7 @@ ros2 run e2e_image_publisher e2e_image_publisher \
 
 | 選項 | 必填 | 說明 |
 |---|---|---|
-| `--input` | 是 | 一個 PNG 檔或一個資料夾。資料夾時依檔名排序，資料夾裡每個項目都必須是 PNG 檔，有子資料夾也會報錯並點名。 |
+| `--input` | 是 | 一個 PNG 檔或一個資料夾。資料夾時依檔名排序，資料夾裡每個項目都必須是 PNG 檔；子資料夾、FIFO 這類不是一般檔案的項目會報錯並點名。 |
 | `--topic` | 是 | `sensor_msgs/Image` 的 topic。 |
 | `--rate-hz` | 是 | 發布頻率，正的有限數。播完最後一張後從頭循環。 |
 | `--frame-id` | 是 | 影像與 CameraInfo 的 `header.frame_id`。 |

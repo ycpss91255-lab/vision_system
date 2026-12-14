@@ -112,20 +112,18 @@ pub fn load_frames(path: &Path) -> Result<Vec<Frame>, LoadError> {
             return Err(LoadError::EmptyDir(path.to_path_buf()));
         }
         files.sort();
-        files
-            .iter()
-            .map(|p| {
-                if p.is_dir() {
-                    Err(LoadError::NotPng(p.clone()))
-                } else {
-                    load_png(p)
-                }
-            })
-            .collect()
-    } else if meta.is_file() {
-        Ok(vec![load_png(path)?])
+        files.iter().map(|p| load_file(p)).collect()
     } else {
-        Err(LoadError::NotFound(path.to_path_buf()))
+        Ok(vec![load_file(path)?])
+    }
+}
+
+fn load_file(path: &Path) -> Result<Frame, LoadError> {
+    let meta = fs::metadata(path).map_err(|e| io_error(path, e))?;
+    if meta.is_file() {
+        load_png(path)
+    } else {
+        Err(LoadError::NotPng(path.to_path_buf()))
     }
 }
 
