@@ -547,3 +547,33 @@ fn a_shared_topic_is_an_error_naming_both_prompts() {
     assert!(text.contains("mark_b"), "{text}");
     assert!(text.contains("\"/prompts/mark_a\""), "{text}");
 }
+
+#[test]
+fn a_parse_error_through_load_names_the_config_file() {
+    let dir = scratch("parse_error_path");
+    let config = dir.join("prompts.toml");
+    fs::write(&config, "[[prompt]\nname = ").unwrap();
+
+    let err = load(&config).expect_err("not TOML");
+    assert!(
+        err.to_string().contains(&config.display().to_string()),
+        "{err}"
+    );
+}
+
+#[test]
+fn an_unknown_key_in_a_prompt_is_an_error_naming_it() {
+    let text = TWO.replace(
+        "topic = \"/prompts/mark_b\"",
+        "topic = \"/prompts/mark_b\"\ncolour = \"red\"",
+    );
+    let err = parse_config(&text).expect_err("unknown keys are rejected");
+    assert!(err.to_string().contains("colour"), "{err}");
+}
+
+#[test]
+fn an_unknown_top_level_key_is_an_error_naming_it() {
+    let text = format!("{TWO}\n[[promt]]\nname = \"mark_c\"\n");
+    let err = parse_config(&text).expect_err("unknown tables are rejected");
+    assert!(err.to_string().contains("promt"), "{err}");
+}
