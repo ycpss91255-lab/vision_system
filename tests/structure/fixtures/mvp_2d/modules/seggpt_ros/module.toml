@@ -1,0 +1,14 @@
+[module]
+name = "seggpt_ros"
+
+[[inputs]]
+port = "frame"
+type = "vision_interfaces/msg/Frame"
+
+[[inputs]]
+port = "prompt"
+type = "vision_interfaces/msg/Prompt"
+
+[[outputs]]
+port = "segmentation"
+type = "vision_interfaces/msg/SegmentationResult"

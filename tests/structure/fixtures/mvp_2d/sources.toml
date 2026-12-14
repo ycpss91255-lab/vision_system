@@ -1,0 +1,23 @@
+[[module]]
+name = "frame_source"
+status = "暫定"
+repo = "ycpss91255-lab/vision_preprocess"
+ref = "fc8594414e4ac2bf269641d8c7b308eded0518aa"
+path = "modules/frame_source/module.toml"
+basis = "https://github.com/ycpss91255-lab/vision_system/issues/28#issuecomment-7696182463"
+
+[[module]]
+name = "seggpt_ros"
+status = "暫定"
+repo = "ycpss91255-lab/seggpt_ros"
+ref = ""
+path = ""
+basis = "https://github.com/ycpss91255-lab/vision_system/issues/28#issuecomment-7696182463"
+
+[[module]]
+name = "geometry_compensation_ros"
+status = "暫定"
+repo = "ycpss91255-lab/geometry_compensation_ros"
+ref = ""
+path = ""
+basis = "https://github.com/ycpss91255-lab/vision_system/issues/28#issuecomment-7696182463"
