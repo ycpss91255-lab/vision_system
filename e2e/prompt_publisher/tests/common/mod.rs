@@ -13,7 +13,7 @@ pub fn scratch(test: &str) -> PathBuf {
     dir
 }
 
-fn write_png(
+pub fn write_png(
     path: &Path,
     width: u32,
     height: u32,

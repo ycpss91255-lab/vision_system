@@ -23,5 +23,11 @@ class TestPromptPublisherReadme(unittest.TestCase):
         self.assertIn("commit", self.text)
 
 
+class TestTopReadmeLinksPromptPublisher(unittest.TestCase):
+    def test_top_readme_links_package_readme(self):
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("(e2e/prompt_publisher/README.md)", text)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,6 @@
 mod common;
 
+use std::fs;
 use std::path::PathBuf;
 
 use common::*;
@@ -132,27 +133,6 @@ fn a_size_mismatch_is_an_error_naming_the_prompt() {
 }
 
 #[test]
-fn a_multi_channel_mask_is_an_error_naming_the_file() {
-    let dir = scratch("rgb_mask");
-    let f = fixture(&dir, "mark_a", "/prompts/mark_a", 4, 3, 1);
-    let rgb_mask = dir.join("rgb_mask.png");
-    write_rgb(&rgb_mask, 4, 3, &rgb_pixels(4, 3, 9));
-    let config = dir.join("prompts.toml");
-    write_config(
-        &config,
-        &[Entry {
-            mask: &rgb_mask,
-            ..entry(&f)
-        }],
-    );
-    let err = load(&config).expect_err("mask must be single channel or binary");
-    assert!(
-        err.to_string().contains(&rgb_mask.display().to_string()),
-        "{err}"
-    );
-}
-
-#[test]
 fn loads_each_prompt_as_rgb8_image_and_mono8_mask() {
     let dir = scratch("loads");
     let a = fixture(&dir, "mark_a", "/prompts/mark_a", 5, 3, 1);
@@ -222,4 +202,162 @@ fn prompt_qos_is_reliable_transient_local_keep_last_one() {
         qos.history,
         QoSHistoryPolicy::KeepLast { depth: 1 }
     ));
+}
+
+fn single(
+    dir: &std::path::Path,
+    f: &Fixture,
+    image: &std::path::Path,
+    mask: &std::path::Path,
+) -> PathBuf {
+    let config = dir.join("prompts.toml");
+    write_config(
+        &config,
+        &[Entry {
+            image,
+            mask,
+            ..entry(f)
+        }],
+    );
+    config
+}
+
+#[test]
+fn a_config_without_any_prompt_is_an_error() {
+    let err = parse_config("").expect_err("at least one [[prompt]] is required");
+    assert!(err.to_string().contains("prompt"), "{err}");
+}
+
+#[test]
+fn relative_paths_resolve_against_the_config_directory() {
+    let dir = scratch("relative_paths");
+    let nested = dir.join("files");
+    fs::create_dir_all(&nested).unwrap();
+    let f = fixture(&nested, "mark_a", "/prompts/mark_a", 4, 3, 1);
+    let config = dir.join("prompts.toml");
+    fs::write(
+        &config,
+        "[[prompt]]\nname = \"mark_a\"\nimage = \"files/mark_a_image.png\"\nmask = \"files/mark_a_mask.png\"\ntopic = \"/prompts/mark_a\"\n",
+    )
+    .unwrap();
+    assert_ne!(std::env::current_dir().unwrap(), dir);
+
+    let loaded = load(&config).expect("relative paths are found next to the config");
+    assert_eq!(loaded[0].prompt.image.data, f.rgb);
+    assert_eq!(loaded[0].prompt.mask.data, f.mono);
+}
+
+#[test]
+fn a_grey_mask_is_thresholded_at_128() {
+    let dir = scratch("grey_threshold");
+    let f = fixture(&dir, "mark_a", "/prompts/mark_a", 3, 2, 1);
+    let grey = dir.join("grey_mask.png");
+    write_gray(&grey, 3, 2, &[0, 1, 127, 128, 200, 255]);
+    let config = single(&dir, &f, &f.image, &grey);
+
+    let loaded = load(&config).expect("grey mask is accepted");
+    assert_eq!(loaded[0].prompt.mask.data, vec![0, 0, 0, 255, 255, 255]);
+}
+
+#[test]
+fn an_rgb_mask_uses_its_first_channel_thresholded() {
+    let dir = scratch("rgb_mask_first_channel");
+    let f = fixture(&dir, "mark_a", "/prompts/mark_a", 3, 1, 1);
+    let mask = dir.join("rgb_mask.png");
+    write_rgb(&mask, 3, 1, &[127, 255, 255, 128, 0, 0, 200, 0, 0]);
+    let config = single(&dir, &f, &f.image, &mask);
+
+    let loaded = load(&config).expect("colour mask is accepted");
+    assert_eq!(loaded[0].prompt.mask.encoding, "mono8");
+    assert_eq!(loaded[0].prompt.mask.data, vec![0, 255, 255]);
+}
+
+#[test]
+fn an_rgba_mask_uses_its_first_channel_thresholded() {
+    let dir = scratch("rgba_mask_first_channel");
+    let f = fixture(&dir, "mark_a", "/prompts/mark_a", 2, 1, 1);
+    let mask = dir.join("rgba_mask.png");
+    write_png(
+        &mask,
+        2,
+        1,
+        png::ColorType::Rgba,
+        png::BitDepth::Eight,
+        &[10, 255, 255, 255, 240, 0, 0, 0],
+    );
+    let config = single(&dir, &f, &f.image, &mask);
+
+    let loaded = load(&config).expect("RGBA mask is accepted");
+    assert_eq!(loaded[0].prompt.mask.data, vec![0, 255]);
+}
+
+#[test]
+fn an_rgba_image_drops_alpha() {
+    let dir = scratch("rgba_image");
+    let f = fixture(&dir, "mark_a", "/prompts/mark_a", 2, 1, 1);
+    let image = dir.join("rgba_image.png");
+    write_png(
+        &image,
+        2,
+        1,
+        png::ColorType::Rgba,
+        png::BitDepth::Eight,
+        &[1, 2, 3, 4, 5, 6, 7, 8],
+    );
+    let config = single(&dir, &f, &image, &f.mask);
+
+    let loaded = load(&config).expect("RGBA image is accepted");
+    let msg = &loaded[0].prompt.image;
+    assert_eq!(msg.encoding, "rgb8");
+    assert_eq!(msg.step, 6);
+    assert_eq!(msg.data, vec![1, 2, 3, 5, 6, 7]);
+}
+
+#[test]
+fn a_grey_image_is_copied_to_three_channels() {
+    let dir = scratch("grey_image");
+    let f = fixture(&dir, "mark_a", "/prompts/mark_a", 3, 1, 1);
+    let image = dir.join("grey_image.png");
+    write_gray(&image, 3, 1, &[9, 100, 250]);
+    let config = single(&dir, &f, &image, &f.mask);
+
+    let loaded = load(&config).expect("grey image is accepted");
+    let msg = &loaded[0].prompt.image;
+    assert_eq!(msg.encoding, "rgb8");
+    assert_eq!(msg.step, 9);
+    assert_eq!(msg.data, vec![9, 9, 9, 100, 100, 100, 250, 250, 250]);
+}
+
+#[test]
+fn a_sixteen_bit_image_is_an_error_naming_the_file() {
+    let dir = scratch("sixteen_bit_image");
+    let f = fixture(&dir, "mark_a", "/prompts/mark_a", 2, 1, 1);
+    let image = dir.join("rgb16_image.png");
+    write_png(
+        &image,
+        2,
+        1,
+        png::ColorType::Rgb,
+        png::BitDepth::Sixteen,
+        &[0u8; 12],
+    );
+    let config = single(&dir, &f, &image, &f.mask);
+
+    let err = load(&config).expect_err("16-bit image is rejected");
+    assert!(
+        err.to_string().contains(&image.display().to_string()),
+        "{err}"
+    );
+}
+
+#[test]
+fn image_and_mask_frame_ids_are_empty() {
+    let dir = scratch("frame_id");
+    let f = fixture(&dir, "mark_a", "/prompts/mark_a", 2, 2, 1);
+    let config = dir.join("prompts.toml");
+    write_config(&config, &[entry(&f)]);
+
+    let loaded = load(&config).expect("valid config");
+    assert_eq!(loaded[0].prompt.image.header.frame_id, "");
+    assert_eq!(loaded[0].prompt.mask.header.frame_id, "");
 }
