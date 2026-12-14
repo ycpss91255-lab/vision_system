@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::*;
 use prompt_publisher::prompt_qos;
@@ -18,9 +18,14 @@ struct Running(Child);
 
 impl Running {
     fn start(config: &Path) -> Running {
+        Running::start_with(config, &[])
+    }
+
+    fn start_with(config: &Path, extra: &[&str]) -> Running {
         let child = Command::new(BIN)
             .arg("--config")
             .arg(config)
+            .args(extra)
             .stdin(Stdio::null())
             .spawn()
             .expect("spawn prompt_publisher");
@@ -205,5 +210,40 @@ fn an_invalid_config_exits_non_zero_naming_the_problem() {
     assert!(
         stderr.contains(&absent.display().to_string()),
         "stderr: {stderr}"
+    );
+}
+
+#[test]
+fn stamp_uses_the_system_clock_even_with_use_sim_time() {
+    let dir = scratch("system_clock");
+    let a = fixture(&dir, "mark_a", "/pp_clock/mark_a", 2, 2, 4);
+    let config = dir.join("prompts.toml");
+    write_config(&config, &[entry(&a)]);
+
+    let before = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let mut process = Running::start_with(&config, &["--ros-args", "-p", "use_sim_time:=true"]);
+    let context = Context::default_from_env().expect("context");
+    let mut executor = context.create_basic_executor();
+    let node = executor.create_node("pp_clock_probe").expect("node");
+    wait_for_publishers(&node, &[&a.topic], &mut process);
+
+    let received: Arc<Mutex<Option<Prompt>>> = Arc::new(Mutex::new(None));
+    let sink = received.clone();
+    let _subscription = node
+        .create_subscription(a.topic.as_str().qos(prompt_qos()), move |msg: Prompt| {
+            *sink.lock().unwrap() = Some(msg);
+        })
+        .expect("subscription");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    spin_until(&mut executor, deadline, || {
+        received.lock().unwrap().is_some()
+    });
+    let after = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+
+    let msg = received.lock().unwrap().take().expect("no Prompt received");
+    let stamp = Duration::new(msg.stamp.sec as u64, msg.stamp.nanosec);
+    assert!(
+        before <= stamp && stamp <= after,
+        "stamp {stamp:?} is not between {before:?} and {after:?}"
     );
 }
