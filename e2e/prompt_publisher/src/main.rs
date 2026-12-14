@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 
 use prompt_publisher::rclrs::{Context, CreateBasicExecutor};
-use prompt_publisher::{cli, load, publish_all};
+use prompt_publisher::{cli, load, publish_all, PublishError};
 
 fn block_termination_signals() -> libc::sigset_t {
     unsafe {
@@ -39,12 +39,14 @@ fn main() -> ExitCode {
 
     let signals = block_termination_signals();
 
-    let published = Context::default_from_env().and_then(|context| {
-        let executor = context.create_basic_executor();
-        let node = executor.create_node("prompt_publisher")?;
-        let publishers = publish_all(&node, prompts)?;
-        Ok((executor, node, publishers))
-    });
+    let published = Context::default_from_env()
+        .map_err(PublishError::from)
+        .and_then(|context| {
+            let executor = context.create_basic_executor();
+            let node = executor.create_node("prompt_publisher")?;
+            let publishers = publish_all(&node, prompts)?;
+            Ok((executor, node, publishers))
+        });
     let _alive = match published {
         Ok(alive) => alive,
         Err(e) => {

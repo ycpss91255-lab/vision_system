@@ -8,6 +8,7 @@ pub use rclrs;
 pub use ros_env;
 
 use rclrs::{Clock, IntoPrimitiveOptions, Node, Publisher, QoSProfile, RclrsError};
+use ros_env::builtin_interfaces::msg::Time;
 use ros_env::sensor_msgs::msg::Image;
 use ros_env::vision_interfaces::msg::Prompt;
 use serde::Deserialize;
@@ -181,17 +182,54 @@ pub fn prompt_qos() -> QoSProfile {
         .keep_last(1)
 }
 
+#[derive(Debug)]
+pub enum PublishError {
+    Ros(RclrsError),
+    Stamp { name: String, nsec: i64 },
+}
+
+impl fmt::Display for PublishError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PublishError::Ros(e) => write!(f, "{e}"),
+            PublishError::Stamp { name, nsec } => {
+                write!(
+                    f,
+                    "prompt {name:?}: time {nsec} ns does not fit a ROS stamp"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for PublishError {}
+
+impl From<RclrsError> for PublishError {
+    fn from(e: RclrsError) -> Self {
+        PublishError::Ros(e)
+    }
+}
+
+pub fn stamp(name: &str, nsec: i64) -> Result<Time, PublishError> {
+    let error = || PublishError::Stamp {
+        name: name.to_string(),
+        nsec,
+    };
+    Ok(Time {
+        sec: (nsec / 1_000_000_000).try_into().map_err(|_| error())?,
+        nanosec: (nsec % 1_000_000_000).try_into().map_err(|_| error())?,
+    })
+}
+
 pub fn publish_all(
     node: &Node,
     prompts: Vec<LoadedPrompt>,
-) -> Result<Vec<Publisher<Prompt>>, RclrsError> {
+) -> Result<Vec<Publisher<Prompt>>, PublishError> {
     let clock = Clock::system();
     let mut publishers = Vec::with_capacity(prompts.len());
     for LoadedPrompt { topic, mut prompt } in prompts {
         let publisher = node.create_publisher::<Prompt>(topic.as_str().qos(prompt_qos()))?;
-        let (sec, nanosec) = clock.now().to_sec_nanosec().unwrap_or_default();
-        prompt.stamp.sec = sec;
-        prompt.stamp.nanosec = nanosec;
+        prompt.stamp = stamp(&prompt.name, clock.now().nsec)?;
         publisher.publish(prompt)?;
         publishers.push(publisher);
     }
