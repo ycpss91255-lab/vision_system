@@ -23,7 +23,7 @@ impl OutputKind {
             OutputKind::ObjectGeometry => "object_geometry",
             OutputKind::ObjectPose => "object_pose",
             OutputKind::PoseComparison => "pose_comparison",
-            OutputKind::MarkOffset => todo!(),
+            OutputKind::MarkOffset => "mark_offset",
         }
     }
 
@@ -47,7 +47,14 @@ impl OutputKind {
             ],
             OutputKind::ObjectPose => &["position_x", "position_y", "position_z"],
             OutputKind::PoseComparison => &["dx", "dy", "dz", "distance"],
-            OutputKind::MarkOffset => todo!(),
+            OutputKind::MarkOffset => &[
+                "dx",
+                "dy",
+                "dz",
+                "scale_m_per_px",
+                "feature_row_px",
+                "feature_col_px",
+            ],
         }
     }
 
@@ -106,6 +113,20 @@ impl Fields for PoseComparisonSummary {
             "dy" => self.dy,
             "dz" => self.dz,
             "distance" => self.distance,
+            _ => return None,
+        })
+    }
+}
+
+impl Fields for MarkSummary {
+    fn field(&self, name: &str) -> Option<f64> {
+        Some(match name {
+            "dx" => self.dx,
+            "dy" => self.dy,
+            "dz" => self.dz,
+            "scale_m_per_px" => self.scale_m_per_px,
+            "feature_row_px" => self.feature_row_px,
+            "feature_col_px" => self.feature_col_px,
             _ => return None,
         })
     }
@@ -236,7 +257,12 @@ impl Expected {
         let err = |m: String| Err(ParseError(m));
         let table: toml::Table = text.parse().map_err(|e| ParseError(format!("{e}")))?;
         let mut checks = Vec::new();
+        let mut mark_offset = MarkOffsetExpected::default();
         for (section, fields) in &table {
+            if section == OutputKind::MarkOffset.name() {
+                mark_offset = parse_mark_offset(fields)?;
+                continue;
+            }
             let Some(output) = OutputKind::from_name(section) else {
                 return err(format!("unknown section [{section}]"));
             };
@@ -248,28 +274,7 @@ impl Expected {
                 if !output.fields().contains(&field.as_str()) {
                     return err(format!("unknown field {at}"));
                 }
-                let Some(spec) = spec.as_table() else {
-                    return err(format!(
-                        "{at} must be {{ value = <number>, tol = <number> }}"
-                    ));
-                };
-                if let Some(key) = spec.keys().find(|k| *k != "value" && *k != "tol") {
-                    return err(format!("{at}: unknown key {key}"));
-                }
-                let number = |key: &str| match spec.get(key) {
-                    None => Err(ParseError(format!("{at}: missing {key}"))),
-                    Some(toml::Value::Float(f)) if f.is_finite() => Ok(*f),
-                    Some(toml::Value::Float(f)) => {
-                        Err(ParseError(format!("{at}: {key} must be finite, got {f}")))
-                    }
-                    Some(toml::Value::Integer(i)) => Ok(*i as f64),
-                    Some(_) => Err(ParseError(format!("{at}: {key} must be a number"))),
-                };
-                let value = number("value")?;
-                let tol = number("tol")?;
-                if tol < 0.0 {
-                    return err(format!("{at}: tol must be >= 0, got {tol}"));
-                }
+                let (value, tol) = parse_tolerance(&at, spec)?;
                 checks.push(FieldCheck {
                     output,
                     field: field.clone(),
@@ -280,9 +285,80 @@ impl Expected {
         }
         Ok(Expected {
             checks,
-            mark_offset: MarkOffsetExpected::default(),
+            mark_offset,
         })
     }
+}
+
+fn parse_mark_offset(section: &toml::Value) -> Result<MarkOffsetExpected, ParseError> {
+    let err = |m: String| Err(ParseError(m));
+    let Some(section) = section.as_table() else {
+        return err("[mark_offset] must be a table".into());
+    };
+    let mut expected = MarkOffsetExpected::default();
+    for (key, value) in section {
+        match key.as_str() {
+            "status" => {
+                let Some(status) = value.as_integer().and_then(|i| u8::try_from(i).ok()) else {
+                    return err(format!(
+                        "mark_offset.status must be an integer in 0..=255, got {value}"
+                    ));
+                };
+                expected.status = Some(status);
+            }
+            "marks" => {
+                let Some(marks) = value.as_table() else {
+                    return err("mark_offset.marks must be a table".into());
+                };
+                for (prompt_name, fields) in marks {
+                    let Some(fields) = fields.as_table() else {
+                        return err(format!("mark_offset.marks.{prompt_name} must be a table"));
+                    };
+                    for (field, spec) in fields {
+                        let at = format!("mark_offset.marks.{prompt_name}.{field}");
+                        if !OutputKind::MarkOffset.fields().contains(&field.as_str()) {
+                            return err(format!("unknown field {at}"));
+                        }
+                        let (value, tol) = parse_tolerance(&at, spec)?;
+                        expected.marks.push(MarkCheck {
+                            prompt_name: prompt_name.clone(),
+                            field: field.clone(),
+                            value,
+                            tol,
+                        });
+                    }
+                }
+            }
+            _ => return err(format!("mark_offset: unknown key {key}")),
+        }
+    }
+    Ok(expected)
+}
+
+fn parse_tolerance(at: &str, spec: &toml::Value) -> Result<(f64, f64), ParseError> {
+    let Some(spec) = spec.as_table() else {
+        return Err(ParseError(format!(
+            "{at} must be {{ value = <number>, tol = <number> }}"
+        )));
+    };
+    if let Some(key) = spec.keys().find(|k| *k != "value" && *k != "tol") {
+        return Err(ParseError(format!("{at}: unknown key {key}")));
+    }
+    let number = |key: &str| match spec.get(key) {
+        None => Err(ParseError(format!("{at}: missing {key}"))),
+        Some(toml::Value::Float(f)) if f.is_finite() => Ok(*f),
+        Some(toml::Value::Float(f)) => {
+            Err(ParseError(format!("{at}: {key} must be finite, got {f}")))
+        }
+        Some(toml::Value::Integer(i)) => Ok(*i as f64),
+        Some(_) => Err(ParseError(format!("{at}: {key} must be a number"))),
+    };
+    let value = number("value")?;
+    let tol = number("tol")?;
+    if tol < 0.0 {
+        return Err(ParseError(format!("{at}: tol must be >= 0, got {tol}")));
+    }
+    Ok((value, tol))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -366,50 +442,42 @@ impl fmt::Display for Violation {
                 index,
                 field,
             } => write!(f, "{output}[{index}].{field} is NaN"),
-            Violation::StatusMismatch { .. }
-            | Violation::MarkMissing { .. }
-            | Violation::MarkOutOfTolerance { .. }
-            | Violation::MarkNotANumber { .. }
-            | Violation::UnrequestedCheck { .. }
-            | Violation::DuplicateMark { .. } => todo!(),
+            Violation::StatusMismatch {
+                expected,
+                actual,
+                reason,
+            } => write!(
+                f,
+                "mark_offset.status = {actual}, expected {expected} (reason: {reason:?})"
+            ),
+            Violation::MarkMissing { prompt_name } => {
+                write!(f, "mark_offset.marks: {prompt_name} not received")
+            }
+            Violation::MarkOutOfTolerance {
+                prompt_name,
+                field,
+                actual,
+                expected,
+                tol,
+            } => write!(
+                f,
+                "mark_offset.marks.{prompt_name}.{field} = {actual}, expected {expected} ± {tol}"
+            ),
+            Violation::MarkNotANumber { prompt_name, field } => {
+                write!(f, "mark_offset.marks.{prompt_name}.{field} is NaN")
+            }
+            Violation::UnrequestedCheck { output } => {
+                write!(f, "{output}: checked in expected.toml but not requested")
+            }
+            Violation::DuplicateMark { prompt_name } => {
+                write!(f, "mark_offset.marks: {prompt_name} appears more than once")
+            }
         }
     }
 }
 
 pub fn check(collected: &Collected, expected: &Expected) -> Vec<Violation> {
-    if collected.request_id.is_empty() {
-        return vec![Violation::EmptyRequestId];
-    }
-    let mut violations = Vec::new();
-    check_output(
-        OutputKind::MaskComparison,
-        &collected.mask_comparison,
-        collected,
-        expected,
-        &mut violations,
-    );
-    check_output(
-        OutputKind::ObjectGeometry,
-        &collected.object_geometry,
-        collected,
-        expected,
-        &mut violations,
-    );
-    check_output(
-        OutputKind::ObjectPose,
-        &collected.object_pose,
-        collected,
-        expected,
-        &mut violations,
-    );
-    check_output(
-        OutputKind::PoseComparison,
-        &collected.pose_comparison,
-        collected,
-        expected,
-        &mut violations,
-    );
-    violations
+    check_requested(collected, expected, &OutputKind::ALL)
 }
 
 pub fn check_requested(
@@ -417,8 +485,126 @@ pub fn check_requested(
     expected: &Expected,
     requested: &[OutputKind],
 ) -> Vec<Violation> {
-    let _ = (collected, expected, requested);
-    todo!()
+    if collected.request_id.is_empty() {
+        return vec![Violation::EmptyRequestId];
+    }
+    let mut violations = Vec::new();
+    for output in OutputKind::ALL.into_iter().chain([OutputKind::MarkOffset]) {
+        if !requested.contains(&output) && is_checked(output, expected) {
+            violations.push(Violation::UnrequestedCheck { output });
+        }
+    }
+    for output in requested {
+        match output {
+            OutputKind::MaskComparison => check_output(
+                *output,
+                &collected.mask_comparison,
+                collected,
+                expected,
+                &mut violations,
+            ),
+            OutputKind::ObjectGeometry => check_output(
+                *output,
+                &collected.object_geometry,
+                collected,
+                expected,
+                &mut violations,
+            ),
+            OutputKind::ObjectPose => check_output(
+                *output,
+                &collected.object_pose,
+                collected,
+                expected,
+                &mut violations,
+            ),
+            OutputKind::PoseComparison => check_output(
+                *output,
+                &collected.pose_comparison,
+                collected,
+                expected,
+                &mut violations,
+            ),
+            OutputKind::MarkOffset => check_mark_offset(collected, expected, &mut violations),
+        }
+    }
+    violations
+}
+
+fn is_checked(output: OutputKind, expected: &Expected) -> bool {
+    match output {
+        OutputKind::MarkOffset => {
+            expected.mark_offset.status.is_some() || !expected.mark_offset.marks.is_empty()
+        }
+        _ => expected.checks.iter().any(|c| c.output == output),
+    }
+}
+
+fn check_mark_offset(collected: &Collected, expected: &Expected, violations: &mut Vec<Violation>) {
+    let output = OutputKind::MarkOffset;
+    let Some(received) = &collected.mark_offset else {
+        violations.push(Violation::Missing { output });
+        return;
+    };
+    if received.request_id != collected.request_id {
+        violations.push(Violation::RequestIdMismatch {
+            output,
+            expected: collected.request_id.clone(),
+            actual: received.request_id.clone(),
+        });
+        return;
+    }
+    if let Some(status) = expected.mark_offset.status {
+        if status != received.status {
+            violations.push(Violation::StatusMismatch {
+                expected: status,
+                actual: received.status,
+                reason: received.reason.clone(),
+            });
+        }
+    }
+    let mut reported: Vec<&str> = Vec::new();
+    for c in &expected.mark_offset.marks {
+        if reported.contains(&c.prompt_name.as_str()) {
+            continue;
+        }
+        let matches: Vec<&MarkSummary> = received
+            .marks
+            .iter()
+            .filter(|m| m.prompt_name == c.prompt_name)
+            .collect();
+        let mark = match matches.as_slice() {
+            [] => {
+                reported.push(&c.prompt_name);
+                violations.push(Violation::MarkMissing {
+                    prompt_name: c.prompt_name.clone(),
+                });
+                continue;
+            }
+            [mark] => mark,
+            _ => {
+                reported.push(&c.prompt_name);
+                violations.push(Violation::DuplicateMark {
+                    prompt_name: c.prompt_name.clone(),
+                });
+                continue;
+            }
+        };
+        let actual = mark.field(&c.field).unwrap_or(f64::NAN);
+        if actual.is_nan() {
+            violations.push(Violation::MarkNotANumber {
+                prompt_name: c.prompt_name.clone(),
+                field: c.field.clone(),
+            });
+        } else if (actual - c.value).abs() > c.tol {
+            violations.push(Violation::MarkOutOfTolerance {
+                prompt_name: c.prompt_name.clone(),
+                field: c.field.clone(),
+                actual,
+                expected: c.value,
+                tol: c.tol,
+            });
+        }
+    }
 }
 
 fn check_output<T: Fields>(
