@@ -50,7 +50,7 @@ impl fmt::Display for LoadError {
         match self {
             LoadError::NotFound(p) => write!(f, "{}: not found", p.display()),
             LoadError::NotPng(p) => write!(f, "{}: not an 8-bit PNG", p.display()),
-            LoadError::EmptyDir(p) => write!(f, "{}: folder has no files", p.display()),
+            LoadError::EmptyDir(p) => write!(f, "{}: folder is empty", p.display()),
             LoadError::InvalidCameraInfo { path, reason } => {
                 write!(f, "{}: invalid camera_info: {reason}", path.display())
             }
@@ -94,13 +94,21 @@ pub fn load_frames(path: &Path) -> Result<Vec<Frame>, LoadError> {
         let mut files: Vec<PathBuf> = fs::read_dir(path)
             .map_err(|_| LoadError::NotFound(path.to_path_buf()))?
             .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.is_file())
             .collect();
         if files.is_empty() {
             return Err(LoadError::EmptyDir(path.to_path_buf()));
         }
         files.sort();
-        files.iter().map(|p| load_png(p)).collect()
+        files
+            .iter()
+            .map(|p| {
+                if p.is_dir() {
+                    Err(LoadError::NotPng(p.clone()))
+                } else {
+                    load_png(p)
+                }
+            })
+            .collect()
     } else if path.is_file() {
         Ok(vec![load_png(path)?])
     } else {
