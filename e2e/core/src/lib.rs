@@ -540,19 +540,15 @@ fn is_checked(output: OutputKind, expected: &Expected) -> bool {
 }
 
 fn check_mark_offset(collected: &Collected, expected: &Expected, violations: &mut Vec<Violation>) {
-    let output = OutputKind::MarkOffset;
-    let Some(received) = &collected.mark_offset else {
-        violations.push(Violation::Missing { output });
+    let Some(received) = received_for(
+        OutputKind::MarkOffset,
+        &collected.mark_offset,
+        |m| &m.request_id,
+        collected,
+        violations,
+    ) else {
         return;
     };
-    if received.request_id != collected.request_id {
-        violations.push(Violation::RequestIdMismatch {
-            output,
-            expected: collected.request_id.clone(),
-            actual: received.request_id.clone(),
-        });
-        return;
-    }
     if let Some(status) = expected.mark_offset.status {
         if status != received.status {
             violations.push(Violation::StatusMismatch {
@@ -614,18 +610,10 @@ fn check_output<T: Fields>(
     expected: &Expected,
     violations: &mut Vec<Violation>,
 ) {
-    let Some(received) = received else {
-        violations.push(Violation::Missing { output });
+    let Some(received) = received_for(output, received, |o| &o.request_id, collected, violations)
+    else {
         return;
     };
-    if received.request_id != collected.request_id {
-        violations.push(Violation::RequestIdMismatch {
-            output,
-            expected: collected.request_id.clone(),
-            actual: received.request_id.clone(),
-        });
-        return;
-    }
     let checks: Vec<&FieldCheck> = expected
         .checks
         .iter()
@@ -659,4 +647,26 @@ fn check_output<T: Fields>(
             }
         }
     }
+}
+
+fn received_for<'a, T>(
+    output: OutputKind,
+    received: &'a Option<T>,
+    request_id: impl Fn(&T) -> &String,
+    collected: &Collected,
+    violations: &mut Vec<Violation>,
+) -> Option<&'a T> {
+    let Some(received) = received else {
+        violations.push(Violation::Missing { output });
+        return None;
+    };
+    if *request_id(received) != collected.request_id {
+        violations.push(Violation::RequestIdMismatch {
+            output,
+            expected: collected.request_id.clone(),
+            actual: request_id(received).clone(),
+        });
+        return None;
+    }
+    Some(received)
 }
