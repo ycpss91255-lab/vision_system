@@ -63,6 +63,18 @@ impl fmt::Display for RunError {
 
 impl std::error::Error for RunError {}
 
+impl From<LoadError> for RunError {
+    fn from(e: LoadError) -> Self {
+        RunError::Load(e)
+    }
+}
+
+impl From<RclrsError> for RunError {
+    fn from(e: RclrsError) -> Self {
+        RunError::Ros(e)
+    }
+}
+
 pub fn load_frames(path: &Path) -> Result<Vec<Frame>, LoadError> {
     if path.is_dir() {
         let mut files: Vec<PathBuf> = fs::read_dir(path)
@@ -179,18 +191,15 @@ pub fn qos() -> QoSProfile {
 }
 
 pub fn run(node: &Node, args: &cli::Args, stop: &AtomicBool) -> Result<(), RunError> {
-    let frames = load_frames(&args.input).map_err(RunError::Load)?;
+    let frames = load_frames(&args.input)?;
     let info = match &args.camera_info {
-        Some(path) => Some(load_camera_info(path).map_err(RunError::Load)?),
+        Some(path) => Some(load_camera_info(path)?),
         None => None,
     };
-    let image_pub = node
-        .create_publisher::<Image>(args.topic.as_str().qos(qos()))
-        .map_err(RunError::Ros)?;
+    let image_pub = node.create_publisher::<Image>(args.topic.as_str().qos(qos()))?;
     let info_pub = match (info, &args.camera_info_topic) {
         (Some(info), Some(topic)) => Some((
-            node.create_publisher::<CameraInfo>(topic.as_str().qos(qos()))
-                .map_err(RunError::Ros)?,
+            node.create_publisher::<CameraInfo>(topic.as_str().qos(qos()))?,
             info,
         )),
         _ => None,
@@ -212,24 +221,20 @@ pub fn run(node: &Node, args: &cli::Args, stop: &AtomicBool) -> Result<(), RunEr
         };
         let frame = &frames[index];
         index = (index + 1) % frames.len();
-        image_pub
-            .publish(Image {
-                header: header.clone(),
-                height: frame.height,
-                width: frame.width,
-                encoding: "rgb8".into(),
-                is_bigendian: 0,
-                step: frame.width * 3,
-                data: frame.data.clone(),
-            })
-            .map_err(RunError::Ros)?;
+        image_pub.publish(Image {
+            header: header.clone(),
+            height: frame.height,
+            width: frame.width,
+            encoding: "rgb8".into(),
+            is_bigendian: 0,
+            step: frame.width * 3,
+            data: frame.data.clone(),
+        })?;
         if let Some((publisher, info)) = &info_pub {
-            publisher
-                .publish(CameraInfo {
-                    header,
-                    ..info.clone()
-                })
-                .map_err(RunError::Ros)?;
+            publisher.publish(CameraInfo {
+                header,
+                ..info.clone()
+            })?;
         }
     }
     Ok(())
