@@ -287,3 +287,139 @@ fn missing_mark_offset_message_names_it() {
         &["mark_offset"],
     );
 }
+
+#[test]
+fn a_line_output_checked_but_not_requested_is_a_violation() {
+    let mut e = mark_expected(Some(0), vec![]);
+    e.checks = vec![fc(OutputKind::PoseComparison, "distance", 0.05, 0.005)];
+    assert_eq!(
+        check_requested(&mark_only(two_marks()), &e, ONLY_MARK),
+        vec![Violation::UnrequestedCheck {
+            output: OutputKind::PoseComparison
+        }]
+    );
+}
+
+#[test]
+fn an_unrequested_check_is_reported_once_per_output() {
+    let e = Expected {
+        checks: vec![
+            fc(OutputKind::MaskComparison, "centroid_distance", 12.0, 1.0),
+            fc(
+                OutputKind::MaskComparison,
+                "non_overlap_pixels",
+                340.0,
+                10.0,
+            ),
+        ],
+        ..Expected::default()
+    };
+    assert_eq!(
+        check_requested(&mark_only(two_marks()), &e, ONLY_MARK),
+        vec![Violation::UnrequestedCheck {
+            output: OutputKind::MaskComparison
+        }]
+    );
+}
+
+#[test]
+fn a_mark_offset_status_checked_but_not_requested_is_a_violation() {
+    let mut e = expected();
+    e.mark_offset.status = Some(0);
+    assert_eq!(
+        check(&collected_ok(), &e),
+        vec![Violation::UnrequestedCheck {
+            output: OutputKind::MarkOffset
+        }]
+    );
+}
+
+#[test]
+fn a_mark_checked_but_mark_offset_not_requested_is_a_violation() {
+    let mut e = expected();
+    e.mark_offset.marks = vec![mc("mark_a", "dx", 0.01, 0.002)];
+    assert_eq!(
+        check_requested(&collected_ok(), &e, &OutputKind::ALL),
+        vec![Violation::UnrequestedCheck {
+            output: OutputKind::MarkOffset
+        }]
+    );
+}
+
+#[test]
+fn unrequested_check_message_names_the_output() {
+    assert_message_contains(
+        Violation::UnrequestedCheck {
+            output: OutputKind::PoseComparison,
+        },
+        &["pose_comparison", "not requested"],
+    );
+}
+
+#[test]
+fn a_duplicated_checked_prompt_name_is_a_violation() {
+    let c = mark_only(mark_offset(
+        "r1",
+        0,
+        vec![
+            mark("mark_a", 0.01),
+            mark("mark_a", 0.01),
+            mark("mark_b", 0.03),
+        ],
+    ));
+    let e = mark_expected(
+        None,
+        vec![
+            mc("mark_a", "dx", 0.01, 0.002),
+            mc("mark_a", "dy", -0.02, 0.002),
+        ],
+    );
+    assert_eq!(
+        check_requested(&c, &e, ONLY_MARK),
+        vec![Violation::DuplicateMark {
+            prompt_name: "mark_a".into()
+        }]
+    );
+}
+
+#[test]
+fn a_duplicated_prompt_name_that_is_not_checked_passes() {
+    let c = mark_only(mark_offset(
+        "r1",
+        0,
+        vec![
+            mark("mark_a", 0.01),
+            mark("mark_a", 0.5),
+            mark("mark_b", 0.03),
+        ],
+    ));
+    let e = mark_expected(Some(0), vec![mc("mark_b", "dx", 0.03, 0.002)]);
+    assert_eq!(check_requested(&c, &e, ONLY_MARK), vec![]);
+}
+
+#[test]
+fn duplicate_mark_message_names_prompt_name() {
+    assert_message_contains(
+        Violation::DuplicateMark {
+            prompt_name: "mark_a".into(),
+        },
+        &["mark_offset", "mark_a"],
+    );
+}
+
+#[test]
+fn an_unrequested_line_output_with_another_request_id_is_ignored() {
+    let mut c = mark_only(two_marks());
+    c.pose_comparison = out("r0", vec![pose_cmp(0.05)]);
+    assert_eq!(
+        check_requested(&c, &mark_expected(Some(0), vec![]), ONLY_MARK),
+        vec![]
+    );
+}
+
+#[test]
+fn an_unrequested_mark_offset_with_another_request_id_is_ignored() {
+    let mut c = collected_ok();
+    c.mark_offset = mark_offset("r0", 9, vec![mark("mark_a", 0.01)]);
+    assert_eq!(check(&c, &expected()), vec![]);
+}

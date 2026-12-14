@@ -103,7 +103,7 @@ pub fn mark(prompt_name: &str, dx: f64) -> MarkSummary {
 
 pub fn mark_offset(
     request_id: &str,
-    status: i64,
+    status: u8,
     marks: Vec<MarkSummary>,
 ) -> Option<MarkOffsetSummary> {
     Some(MarkOffsetSummary {
@@ -134,7 +134,7 @@ pub fn mc(prompt_name: &str, field: &str, value: f64, tol: f64) -> MarkCheck {
     }
 }
 
-pub fn mark_expected(status: Option<i64>, marks: Vec<MarkCheck>) -> Expected {
+pub fn mark_expected(status: Option<u8>, marks: Vec<MarkCheck>) -> Expected {
     Expected {
         mark_offset: MarkOffsetExpected { status, marks },
         ..Expected::default()

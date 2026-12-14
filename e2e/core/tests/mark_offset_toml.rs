@@ -174,3 +174,31 @@ fn a_non_numeric_mark_value_is_an_error() {
     let msg = parse_err("[mark_offset.marks.mark_a]\ndx = { value = \"near\", tol = 0.01 }\n");
     assert!(msg.contains("dx"), "{msg}");
 }
+
+#[test]
+fn status_255_is_the_largest_valid_status() {
+    let got = Expected::parse("[mark_offset]\nstatus = 255\n").expect("valid expected.toml");
+    assert_eq!(got.mark_offset.status, Some(255));
+}
+
+#[test]
+fn a_status_above_255_is_an_error() {
+    let msg = parse_err("[mark_offset]\nstatus = 256\n");
+    assert!(msg.contains("status"), "{msg}");
+}
+
+#[test]
+fn a_negative_status_is_an_error() {
+    let msg = parse_err("[mark_offset]\nstatus = -1\n");
+    assert!(msg.contains("status"), "{msg}");
+}
+
+#[test]
+fn marks_alone_without_status_is_valid() {
+    let got = Expected::parse("[mark_offset.marks.mark_a]\ndx = { value = 0.01, tol = 0.002 }\n")
+        .expect("valid expected.toml");
+    assert_eq!(
+        got,
+        mark_expected(None, vec![mc("mark_a", "dx", 0.01, 0.002)])
+    );
+}

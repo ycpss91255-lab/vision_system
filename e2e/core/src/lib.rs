@@ -171,7 +171,7 @@ pub struct MarkSummary {
 #[derive(Debug, Clone, PartialEq)]
 pub struct MarkOffsetSummary {
     pub request_id: String,
-    pub status: i64,
+    pub status: u8,
     pub reason: String,
     pub marks: Vec<MarkSummary>,
 }
@@ -210,7 +210,7 @@ pub struct MarkCheck {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MarkOffsetExpected {
-    pub status: Option<i64>,
+    pub status: Option<u8>,
     pub marks: Vec<MarkCheck>,
 }
 
@@ -313,8 +313,8 @@ pub enum Violation {
         field: String,
     },
     StatusMismatch {
-        expected: i64,
-        actual: i64,
+        expected: u8,
+        actual: u8,
         reason: String,
     },
     MarkMissing {
@@ -330,6 +330,12 @@ pub enum Violation {
     MarkNotANumber {
         prompt_name: String,
         field: String,
+    },
+    UnrequestedCheck {
+        output: OutputKind,
+    },
+    DuplicateMark {
+        prompt_name: String,
     },
 }
 
@@ -363,7 +369,9 @@ impl fmt::Display for Violation {
             Violation::StatusMismatch { .. }
             | Violation::MarkMissing { .. }
             | Violation::MarkOutOfTolerance { .. }
-            | Violation::MarkNotANumber { .. } => todo!(),
+            | Violation::MarkNotANumber { .. }
+            | Violation::UnrequestedCheck { .. }
+            | Violation::DuplicateMark { .. } => todo!(),
         }
     }
 }
