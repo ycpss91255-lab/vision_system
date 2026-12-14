@@ -221,7 +221,7 @@ class TestMvp2dPipeline(unittest.TestCase):
     def test_external_inputs_only_feed_frame_source_and_prompts(self):
         for i in self.config.get("input", []):
             with self.subTest(input=i["name"]):
-                step, port, _ = split_endpoint(i["to"])
+                step = split_endpoint(i["to"])[0]
                 self.assertTrue(step == "frame_source" or i["to"] in PROMPT_TARGETS,
                                 f"{i['to']} should not be an external input")
 
