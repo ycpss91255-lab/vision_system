@@ -44,10 +44,11 @@ fn parses_expected_timeout_the_outputs_in_order_and_the_run_target() {
         cli::Args {
             expected: PathBuf::from("/data/expected.toml"),
             timeout: Duration::from_secs(30),
-            topics: Topics(vec![
+            topics: Topics::new(vec![
                 (OutputKind::MarkOffset, "/node_b/mark_offset".into()),
                 (OutputKind::ObjectPose, "/node_a/poses".into()),
-            ]),
+            ])
+            .unwrap(),
             run: RunTarget {
                 service: "/scheduler/run".into(),
                 pipeline: "pipeline_a".into(),
@@ -77,13 +78,14 @@ fn all_five_output_names_are_accepted() {
     .expect("every output name is known");
     assert_eq!(
         got.topics,
-        Topics(vec![
+        Topics::new(vec![
             (OutputKind::PoseComparison, "/t/e".into()),
             (OutputKind::MaskComparison, "/t/a".into()),
             (OutputKind::ObjectGeometry, "/t/b".into()),
             (OutputKind::ObjectPose, "/t/c".into()),
             (OutputKind::MarkOffset, "/t/d".into()),
         ])
+        .unwrap()
     );
 }
 
@@ -92,7 +94,7 @@ fn a_single_output_is_enough() {
     let got = cli::parse(with_outputs(&["mark_offset=/t/d"])).expect("one output");
     assert_eq!(
         got.topics,
-        Topics(vec![(OutputKind::MarkOffset, "/t/d".into())])
+        Topics::new(vec![(OutputKind::MarkOffset, "/t/d".into())]).unwrap()
     );
 }
 

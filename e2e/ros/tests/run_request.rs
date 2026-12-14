@@ -346,11 +346,11 @@ fn without_publishers_times_out_naming_unmatched_topics_and_sends_nothing() {
     );
 
     match &err {
-        RunError::Unmatched { missing } => assert_eq!(missing, &topics.0),
+        RunError::Unmatched { missing } => assert_eq!(missing.as_slice(), topics.outputs()),
         other => panic!("expected unmatched topics, got {other:?}"),
     }
     let msg = err.to_string();
-    for (_, t) in &topics.0 {
+    for (_, t) in topics.outputs() {
         assert!(msg.contains(t.as_str()), "{msg}");
     }
     assert!(!msg.contains("mask_comparison"), "{msg}");

@@ -317,12 +317,12 @@ fn times_out_naming_every_specified_topic_when_only_another_id_arrives() {
             missing,
         } => {
             assert_eq!(request_id, "r1");
-            assert_eq!(missing, &topics.0);
+            assert_eq!(missing.as_slice(), topics.outputs());
         }
         other => panic!("expected a timeout, got {other:?}"),
     }
     let msg = err.to_string();
-    for (_, t) in &topics.0 {
+    for (_, t) in topics.outputs() {
         assert!(msg.contains(t.as_str()), "{msg}");
     }
 }

@@ -35,7 +35,7 @@ pub fn topic(prefix: &str, kind: OutputKind) -> String {
 }
 
 pub fn topics(prefix: &str, kinds: &[OutputKind]) -> Topics {
-    Topics(kinds.iter().map(|k| (*k, topic(prefix, *k))).collect())
+    Topics::new(kinds.iter().map(|k| (*k, topic(prefix, *k))).collect()).unwrap()
 }
 
 pub fn header(request_id: &str) -> RequestHeader {
