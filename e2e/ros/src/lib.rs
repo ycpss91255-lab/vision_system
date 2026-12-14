@@ -512,6 +512,9 @@ pub mod cli {
         if outputs.iter().any(|(k, _)| *k == kind) {
             return Err(format!("--output: {name} given more than once"));
         }
+        if outputs.iter().any(|(_, t)| t == topic) {
+            return Err(format!("--output: topic {topic} given more than once"));
+        }
         Ok((kind, topic.to_string()))
     }
 
