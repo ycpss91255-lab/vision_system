@@ -536,10 +536,7 @@ pub mod cli {
         pub run: RunTarget,
     }
 
-    fn output(
-        value: &str,
-        outputs: &[(OutputKind, String)],
-    ) -> Result<(OutputKind, String), String> {
+    fn output(value: &str) -> Result<(OutputKind, String), String> {
         let (name, topic) = value
             .split_once('=')
             .ok_or_else(|| format!("--output: expected <name>=<topic>, got {value:?}"))?;
@@ -547,12 +544,6 @@ pub mod cli {
             .ok_or_else(|| format!("--output: unknown output name {name:?}"))?;
         if topic.is_empty() {
             return Err(format!("--output: empty topic for {name}"));
-        }
-        if outputs.iter().any(|(k, _)| *k == kind) {
-            return Err(format!("--output: {name} given more than once"));
-        }
-        if outputs.iter().any(|(_, t)| t == topic) {
-            return Err(format!("--output: topic {topic} given more than once"));
         }
         Ok((kind, topic.to_string()))
     }
@@ -576,10 +567,7 @@ pub mod cli {
                 "--expected" => expected = Some(PathBuf::from(value)),
                 "--pipeline" => pipeline = Some(value),
                 "--run-service" => service = Some(value),
-                "--output" => {
-                    let output = output(&value, &outputs)?;
-                    outputs.push(output);
-                }
+                "--output" => outputs.push(output(&value)?),
                 "--timeout-secs" => {
                     let secs: u64 = value.parse().map_err(|_| {
                         format!("--timeout-secs: not a number of seconds: {value:?}")
@@ -590,9 +578,6 @@ pub mod cli {
             }
         }
 
-        if outputs.is_empty() {
-            return Err("missing --output".into());
-        }
         let required = |v: Option<String>, name: &str| v.ok_or_else(|| format!("missing {name}"));
         Ok(Args {
             expected: expected.ok_or("missing --expected")?,
