@@ -585,20 +585,21 @@ fn check_mark_offset(collected: &Collected, expected: &Expected, violations: &mu
                 continue;
             }
         };
-        let actual = mark.field(&c.field).unwrap_or(f64::NAN);
-        if actual.is_nan() {
-            violations.push(Violation::MarkNotANumber {
+        match compare(*mark, &c.field, c.value, c.tol) {
+            Some(Mismatch::NotANumber) => violations.push(Violation::MarkNotANumber {
                 prompt_name: c.prompt_name.clone(),
                 field: c.field.clone(),
-            });
-        } else if (actual - c.value).abs() > c.tol {
-            violations.push(Violation::MarkOutOfTolerance {
-                prompt_name: c.prompt_name.clone(),
-                field: c.field.clone(),
-                actual,
-                expected: c.value,
-                tol: c.tol,
-            });
+            }),
+            Some(Mismatch::OutOfTolerance(actual)) => {
+                violations.push(Violation::MarkOutOfTolerance {
+                    prompt_name: c.prompt_name.clone(),
+                    field: c.field.clone(),
+                    actual,
+                    expected: c.value,
+                    tol: c.tol,
+                })
+            }
+            None => {}
         }
     }
 }
@@ -628,22 +629,23 @@ fn check_output<T: Fields>(
     }
     for (index, item) in received.items.iter().enumerate() {
         for c in &checks {
-            let actual = item.field(&c.field).unwrap_or(f64::NAN);
-            if actual.is_nan() {
-                violations.push(Violation::NotANumber {
+            match compare(item, &c.field, c.value, c.tol) {
+                Some(Mismatch::NotANumber) => violations.push(Violation::NotANumber {
                     output,
                     index,
                     field: c.field.clone(),
-                });
-            } else if (actual - c.value).abs() > c.tol {
-                violations.push(Violation::OutOfTolerance {
-                    output,
-                    index,
-                    field: c.field.clone(),
-                    actual,
-                    expected: c.value,
-                    tol: c.tol,
-                });
+                }),
+                Some(Mismatch::OutOfTolerance(actual)) => {
+                    violations.push(Violation::OutOfTolerance {
+                        output,
+                        index,
+                        field: c.field.clone(),
+                        actual,
+                        expected: c.value,
+                        tol: c.tol,
+                    })
+                }
+                None => {}
             }
         }
     }
@@ -669,4 +671,20 @@ fn received_for<'a, T>(
         return None;
     }
     Some(received)
+}
+
+enum Mismatch {
+    NotANumber,
+    OutOfTolerance(f64),
+}
+
+fn compare(item: &impl Fields, field: &str, value: f64, tol: f64) -> Option<Mismatch> {
+    let actual = item.field(field).unwrap_or(f64::NAN);
+    if actual.is_nan() {
+        Some(Mismatch::NotANumber)
+    } else if (actual - value).abs() > tol {
+        Some(Mismatch::OutOfTolerance(actual))
+    } else {
+        None
+    }
 }
