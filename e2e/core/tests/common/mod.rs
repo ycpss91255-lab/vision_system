@@ -136,7 +136,11 @@ pub fn mc(prompt_name: &str, field: &str, value: f64, tol: f64) -> MarkCheck {
 
 pub fn mark_expected(status: Option<u8>, marks: Vec<MarkCheck>) -> Expected {
     Expected {
-        mark_offset: MarkOffsetExpected { status, marks },
+        mark_offset: MarkOffsetExpected {
+            status,
+            marks,
+            ..MarkOffsetExpected::default()
+        },
         ..Expected::default()
     }
 }

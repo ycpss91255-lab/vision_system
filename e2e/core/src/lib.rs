@@ -241,6 +241,7 @@ pub struct MarkCheck {
 pub struct MarkOffsetExpected {
     pub status: Option<u8>,
     pub marks: Vec<MarkCheck>,
+    pub present: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -322,6 +323,9 @@ fn parse_mark_offset(section: &toml::Value) -> Result<MarkOffsetExpected, ParseE
                     let Some(fields) = fields.as_table() else {
                         return err(format!("mark_offset.marks.{prompt_name} must be a table"));
                     };
+                    if fields.is_empty() {
+                        expected.present.push(prompt_name.clone());
+                    }
                     for (field, spec) in fields {
                         let at = format!("mark_offset.marks.{prompt_name}.{field}");
                         if !OutputKind::MarkOffset.fields().contains(&field.as_str()) {
@@ -541,7 +545,9 @@ pub fn check_requested(
 fn is_checked(output: OutputKind, expected: &Expected) -> bool {
     match output {
         OutputKind::MarkOffset => {
-            expected.mark_offset.status.is_some() || !expected.mark_offset.marks.is_empty()
+            expected.mark_offset.status.is_some()
+                || !expected.mark_offset.marks.is_empty()
+                || !expected.mark_offset.present.is_empty()
         }
         _ => expected.checks.iter().any(|c| c.output == output),
     }
@@ -594,6 +600,11 @@ fn check_mark_offset(collected: &Collected, expected: &Expected, violations: &mu
                 })
             }
             None => {}
+        }
+    }
+    for prompt_name in &expected.mark_offset.present {
+        if let Err(violation) = unique_mark(&received.marks, prompt_name) {
+            violations.push(violation);
         }
     }
 }
