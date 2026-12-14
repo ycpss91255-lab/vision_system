@@ -284,3 +284,48 @@ fn folder_with_only_subfolder_names_it() {
     let err = load_frames(&dir).unwrap_err();
     assert!(matches!(&err, LoadError::NotPng(p) if *p == sub), "{err:?}");
 }
+
+fn symlink_loop(path: &std::path::Path) -> String {
+    std::os::unix::fs::symlink(path, path).unwrap();
+    fs::File::open(path).unwrap_err().to_string()
+}
+
+fn assert_io_error(err: &LoadError, path: &std::path::Path, reason: &str) {
+    assert!(
+        matches!(err, LoadError::Io { path: p, .. } if *p == path),
+        "{err:?}"
+    );
+    let text = err.to_string();
+    assert!(text.contains(&*path.to_string_lossy()), "{text}");
+    assert!(text.contains(reason), "{text}");
+    assert!(!text.contains("not found"), "{text}");
+    assert!(!text.contains("not an 8-bit PNG"), "{text}");
+}
+
+#[test]
+fn input_io_error_is_reported_with_reason() {
+    let dir = scratch("io_input");
+    let path = dir.join("loop.png");
+    let reason = symlink_loop(&path);
+    let err = load_frames(&path).unwrap_err();
+    assert_io_error(&err, &path, &reason);
+}
+
+#[test]
+fn io_error_in_folder_is_reported_with_reason() {
+    let dir = scratch("io_folder");
+    write_png(&dir.join("frame_a.png"), 1);
+    let bad = dir.join("frame_b.png");
+    let reason = symlink_loop(&bad);
+    let err = load_frames(&dir).unwrap_err();
+    assert_io_error(&err, &bad, &reason);
+}
+
+#[test]
+fn camera_info_io_error_is_reported_with_reason() {
+    let dir = scratch("io_camera_info");
+    let path = dir.join("camera_info.yaml");
+    let reason = symlink_loop(&path);
+    let err = load_camera_info(&path).unwrap_err();
+    assert_io_error(&err, &path, &reason);
+}
