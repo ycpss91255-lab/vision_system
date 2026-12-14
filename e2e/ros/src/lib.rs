@@ -16,13 +16,6 @@ use ros_env::pipeline_scheduler_msgs::srv::{Run, Run_Request, Run_Response};
 pub struct Topics(pub Vec<(OutputKind, String)>);
 
 impl Topics {
-    pub fn get(&self, kind: OutputKind) -> Option<&str> {
-        self.0
-            .iter()
-            .find(|(k, _)| *k == kind)
-            .map(|(_, t)| t.as_str())
-    }
-
     pub fn kinds(&self) -> Vec<OutputKind> {
         self.0.iter().map(|(k, _)| *k).collect()
     }

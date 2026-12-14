@@ -57,21 +57,6 @@ fn parses_expected_timeout_the_outputs_in_order_and_the_run_target() {
 }
 
 #[test]
-fn topics_give_the_topic_of_a_specified_output_and_nothing_for_others() {
-    let got = cli::parse(full()).expect("valid arguments");
-    assert_eq!(
-        got.topics.get(OutputKind::MarkOffset),
-        Some("/node_b/mark_offset")
-    );
-    assert_eq!(
-        got.topics.get(OutputKind::ObjectPose),
-        Some("/node_a/poses")
-    );
-    assert_eq!(got.topics.get(OutputKind::MaskComparison), None);
-    assert_eq!(got.topics.get(OutputKind::PoseComparison), None);
-}
-
-#[test]
 fn topics_list_their_kinds_in_command_line_order() {
     let got = cli::parse(full()).expect("valid arguments");
     assert_eq!(
