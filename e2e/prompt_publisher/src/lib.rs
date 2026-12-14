@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 pub use rclrs;
 pub use ros_env;
 
-use rclrs::{IntoPrimitiveOptions, Node, Publisher, QoSProfile, RclrsError};
+use rclrs::{Clock, IntoPrimitiveOptions, Node, Publisher, QoSProfile, RclrsError};
 use ros_env::sensor_msgs::msg::Image;
 use ros_env::vision_interfaces::msg::Prompt;
 use serde::Deserialize;
@@ -185,10 +185,11 @@ pub fn publish_all(
     node: &Node,
     prompts: Vec<LoadedPrompt>,
 ) -> Result<Vec<Publisher<Prompt>>, RclrsError> {
+    let clock = Clock::system();
     let mut publishers = Vec::with_capacity(prompts.len());
     for LoadedPrompt { topic, mut prompt } in prompts {
         let publisher = node.create_publisher::<Prompt>(topic.as_str().qos(prompt_qos()))?;
-        let (sec, nanosec) = node.get_clock().now().to_sec_nanosec().unwrap_or_default();
+        let (sec, nanosec) = clock.now().to_sec_nanosec().unwrap_or_default();
         prompt.stamp.sec = sec;
         prompt.stamp.nanosec = nanosec;
         publisher.publish(prompt)?;

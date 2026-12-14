@@ -25,7 +25,7 @@ topic = "/prompts/mark_a"
 - `image` 轉成 `rgb8`：RGBA 丟掉 alpha，灰階複製成三通道。
 - `mask` 轉成 `mono8`：取第一個通道，≥ 128 算 255，其他算 0；一位元的 mask 一樣轉成 0／255。
 - 影像或 mask 是 16 位元、檔案不存在、或兩者尺寸不一致時報錯，並點名檔案或範例名稱。
-- `stamp` 用發布當下 node 的時鐘；`image` 與 `mask` 的 `frame_id` 是空字串。
+- `stamp` 用發布當下的系統時鐘，不支援 sim time（`use_sim_time` 不影響 stamp）；`image` 與 `mask` 的 `frame_id` 是空字串。
 
 QoS 是 reliable、transient local、keep last 1，發布器先啟動、晚加入的訂閱者也收得到。
 
