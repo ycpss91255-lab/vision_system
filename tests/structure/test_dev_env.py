@@ -67,6 +67,9 @@ class TestDevEnvPins(unittest.TestCase):
     def test_vision_segmentation_pinned_to_rc1(self):
         self.assertEqual(self.values.get("VISION_SEGMENTATION_TAG"), "v0.1.0-rc1")
 
+    def test_pipeline_scheduler_pinned_to_rc2(self):
+        self.assertEqual(self.values.get("PIPELINE_SCHEDULER_TAG"), "v0.2.0-rc2")
+
 
 class TestTagKeyRule(unittest.TestCase):
     def test_examples(self):
