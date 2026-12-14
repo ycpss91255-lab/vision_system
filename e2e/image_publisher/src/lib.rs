@@ -123,15 +123,16 @@ fn load_png(path: &Path) -> Result<Frame, LoadError> {
         return Err(not_png());
     }
     let buf = &buf[..info.buffer_size()];
-    let data = match info.color_type {
-        png::ColorType::Rgb => buf.to_vec(),
-        png::ColorType::Rgba => buf.chunks(4).flat_map(|px| [px[0], px[1], px[2]]).collect(),
-        png::ColorType::Grayscale => buf.iter().flat_map(|v| [*v, *v, *v]).collect(),
-        png::ColorType::GrayscaleAlpha => {
-            buf.chunks(2).flat_map(|px| [px[0], px[0], px[0]]).collect()
-        }
-        png::ColorType::Indexed => return Err(not_png()),
-    };
+    let data = buf
+        .chunks(info.color_type.samples())
+        .flat_map(|px| {
+            if px.len() >= 3 {
+                [px[0], px[1], px[2]]
+            } else {
+                [px[0]; 3]
+            }
+        })
+        .collect();
     Ok(Frame {
         path: path.to_path_buf(),
         width: info.width,
