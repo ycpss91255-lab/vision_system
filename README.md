@@ -42,6 +42,7 @@ feature_col_px = { value = 320, tol = 4 }
 
 - `status` 是 0–255 的整數，必須完全相等；不寫就不檢查 status。不符時訊息會附上 `reason`。
 - `marks.<prompt_name>` 底下的欄位是 `dx`、`dy`、`dz`、`scale_m_per_px`、`feature_row_px`、`feature_col_px`，沿用 `{ value, tol }` 的規則。
+- `marks.<prompt_name>` 底下沒有欄位時，只檢查這個 prompt_name 有沒有出現在收到的 `marks` 裡。
 - 可以只寫 `status`，也可以只寫 `marks`。`[mark_offset]` 底下除了 `status` 和 `marks` 以外的鍵、超出範圍或不是整數的 `status` 都算解析錯誤。
 - 檢查的 prompt_name 不在收到的 `marks` 裡算錯，同一個 prompt_name 只報一次；收到的 `marks` 裡同一個 prompt_name 出現多次、而 `expected.toml` 又檢查它，也算錯（不知道要比哪一筆）。訊息都會寫出 prompt_name 和欄位名稱。
 
