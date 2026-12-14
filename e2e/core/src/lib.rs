@@ -17,6 +17,14 @@ impl OutputKind {
         OutputKind::PoseComparison,
     ];
 
+    const EVERY: [OutputKind; 5] = [
+        OutputKind::MaskComparison,
+        OutputKind::ObjectGeometry,
+        OutputKind::ObjectPose,
+        OutputKind::PoseComparison,
+        OutputKind::MarkOffset,
+    ];
+
     pub fn name(self) -> &'static str {
         match self {
             OutputKind::MaskComparison => "mask_comparison",
@@ -489,7 +497,7 @@ pub fn check_requested(
         return vec![Violation::EmptyRequestId];
     }
     let mut violations = Vec::new();
-    for output in OutputKind::ALL.into_iter().chain([OutputKind::MarkOffset]) {
+    for output in OutputKind::EVERY {
         if !requested.contains(&output) && is_checked(output, expected) {
             violations.push(Violation::UnrequestedCheck { output });
         }
