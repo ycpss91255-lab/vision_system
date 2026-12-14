@@ -7,12 +7,12 @@ path = "modules/frame_source/module.toml"
 basis = "https://github.com/ycpss91255-lab/vision_preprocess/issues/24#issuecomment-7698229721"
 
 [[module]]
-name = "seggpt_ros"
+name = "seggpt"
 status = "暫定"
 repo = "ycpss91255-lab/seggpt_ros"
 ref = ""
 path = ""
-basis = "https://github.com/ycpss91255-lab/vision_system/issues/28#issuecomment-7696182463"
+basis = "https://github.com/ycpss91255-lab/seggpt_ros/issues/3"
 
 [[module]]
 name = "geometry_compensation_ros"
