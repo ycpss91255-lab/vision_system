@@ -1,90 +1,21 @@
+mod common;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::{Duration, Instant};
 
+use common::*;
 use e2e_check::e2e_core::{Collected, OutputKind};
 use e2e_check::rclrs::*;
-use e2e_check::{collect, CollectError, Topics};
-use ros_env::geometry_msgs::msg::{Point, Pose};
-use ros_env::vision_interfaces::msg::{
-    MaskComparison, MaskComparisonArray, ObjectGeometry, ObjectGeometryArray, ObjectPose,
-    ObjectPoseArray, PoseComparison, PoseComparisonArray, RequestHeader,
-};
+use e2e_check::{collect, convert, CollectError, Topics};
 
-fn topics(prefix: &str) -> Topics {
-    Topics {
-        mask_comparison: format!("/{prefix}/mask_comparisons"),
-        object_geometry: format!("/{prefix}/object_geometries"),
-        object_pose: format!("/{prefix}/object_poses"),
-        pose_comparison: format!("/{prefix}/pose_comparisons"),
-    }
-}
-
-fn header(request_id: &str) -> RequestHeader {
-    RequestHeader {
-        request_id: request_id.into(),
-        frame_id: "camera_color_optical_frame".into(),
-        ..Default::default()
-    }
-}
-
-fn mask_array(request_id: &str, centroid_distance: f64, non_overlap: i64) -> MaskComparisonArray {
-    MaskComparisonArray {
-        header: header(request_id),
-        comparisons: vec![MaskComparison {
-            prompt_name_a: "a".into(),
-            prompt_name_b: "b".into(),
-            centroid_distance,
-            non_overlap_pixels: non_overlap,
-            ..Default::default()
-        }],
-    }
-}
-
-fn geometry_array(request_id: &str) -> ObjectGeometryArray {
-    ObjectGeometryArray {
-        header: header(request_id),
-        geometries: vec![ObjectGeometry {
-            prompt_name: "a".into(),
-            centroid: Point {
-                x: 0.1,
-                y: 0.2,
-                z: 0.8,
-            },
-            ..Default::default()
-        }],
-    }
-}
-
-fn pose_array(request_id: &str) -> ObjectPoseArray {
-    ObjectPoseArray {
-        header: header(request_id),
-        poses: vec![ObjectPose {
-            prompt_name: "a".into(),
-            pose: Pose {
-                position: Point {
-                    x: 0.1,
-                    y: 0.2,
-                    z: 0.8,
-                },
-                ..Default::default()
-            },
-            ..Default::default()
-        }],
-    }
-}
-
-fn pose_cmp_array(request_id: &str, distance: f64) -> PoseComparisonArray {
-    PoseComparisonArray {
-        header: header(request_id),
-        comparisons: vec![PoseComparison {
-            prompt_name: "a".into(),
-            dz: distance,
-            distance,
-            ..Default::default()
-        }],
-    }
+#[test]
+fn a_mark_offset_result_converts_to_the_summary() {
+    assert_eq!(
+        convert::mark_offset(&mark_offset_result("r1", 3)),
+        mark_offset_summary("r1", 3)
+    );
 }
 
 struct Script {
@@ -94,90 +25,56 @@ struct Script {
     r1_mask_again: Option<f64>,
 }
 
-struct Feeder {
-    stop: Arc<AtomicBool>,
-    handle: Option<JoinHandle<()>>,
-}
-
-impl Feeder {
-    fn start(name: &str, topics: Topics, script: Script) -> Feeder {
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = stop.clone();
-        let name = name.to_string();
-        let handle = thread::spawn(move || {
-            let context = Context::default_from_env().expect("feeder context");
-            let executor = context.create_basic_executor();
-            let node = executor.create_node(name.as_str()).expect("feeder node");
-            let mask = node
-                .create_publisher::<MaskComparisonArray>(topics.mask_comparison.as_str())
-                .unwrap();
-            let geometry = node
-                .create_publisher::<ObjectGeometryArray>(topics.object_geometry.as_str())
-                .unwrap();
-            let pose = node
-                .create_publisher::<ObjectPoseArray>(topics.object_pose.as_str())
-                .unwrap();
-            let pose_cmp = node
-                .create_publisher::<PoseComparisonArray>(topics.pose_comparison.as_str())
-                .unwrap();
-            if script.r1_mask_again.is_some() {
-                while !flag.load(Ordering::SeqCst)
-                    && [
-                        mask.get_subscription_count().unwrap(),
-                        geometry.get_subscription_count().unwrap(),
-                        pose.get_subscription_count().unwrap(),
-                        pose_cmp.get_subscription_count().unwrap(),
-                    ]
-                    .contains(&0)
-                {
-                    thread::sleep(Duration::from_millis(20));
-                }
-                thread::sleep(Duration::from_millis(500));
+fn feeder(name: &str, prefix: &str, script: Script) -> Background {
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let name = name.to_string();
+    let prefix = prefix.to_string();
+    let handle = thread::spawn(move || {
+        let context = Context::default_from_env().expect("feeder context");
+        let executor = context.create_basic_executor();
+        let node = executor.create_node(name.as_str()).expect("feeder node");
+        let publishers = Publishers::new(&node, &prefix, &FIVE);
+        if script.r1_mask_again.is_some() {
+            while !flag.load(Ordering::SeqCst)
+                && script.r1.iter().any(|k| publishers.subscriptions(*k) == 0)
+            {
+                thread::sleep(Duration::from_millis(20));
             }
-            while !flag.load(Ordering::SeqCst) {
-                if script.distractor_r0 {
-                    mask.publish(mask_array("r0", 99.0, 9999)).unwrap();
-                }
-                if script.other_complete {
-                    mask.publish(mask_array("other", 77.0, 7777)).unwrap();
-                    geometry.publish(geometry_array("other")).unwrap();
-                    pose.publish(pose_array("other")).unwrap();
-                    pose_cmp.publish(pose_cmp_array("other", 0.7)).unwrap();
-                }
-                for kind in &script.r1 {
-                    match kind {
-                        OutputKind::MaskComparison => {
-                            mask.publish(mask_array("r1", 12.0, 340)).unwrap();
-                            if let Some(again) = script.r1_mask_again {
-                                mask.publish(mask_array("r1", again, 9900)).unwrap();
-                            }
-                        }
-                        OutputKind::ObjectGeometry => {
-                            geometry.publish(geometry_array("r1")).unwrap()
-                        }
-                        OutputKind::ObjectPose => pose.publish(pose_array("r1")).unwrap(),
-                        OutputKind::PoseComparison => {
-                            pose_cmp.publish(pose_cmp_array("r1", 0.05)).unwrap()
-                        }
-                        OutputKind::MarkOffset => unreachable!(),
-                    }
-                }
-                thread::sleep(Duration::from_millis(100));
+            thread::sleep(Duration::from_millis(500));
+        }
+        while !flag.load(Ordering::SeqCst) {
+            if script.distractor_r0 {
+                publishers.publish(OutputKind::MaskComparison, "r0", 99.0);
+                publishers
+                    .mark
+                    .as_ref()
+                    .unwrap()
+                    .publish(mark_offset_result("r0", 5))
+                    .unwrap();
             }
-        });
-        Feeder {
-            stop,
-            handle: Some(handle),
+            if script.other_complete {
+                for kind in FIVE {
+                    publishers.publish(kind, "other", 77.0);
+                }
+            }
+            for kind in &script.r1 {
+                publishers.publish(*kind, "r1", 12.0);
+                if let (OutputKind::MaskComparison, Some(again)) = (kind, script.r1_mask_again) {
+                    publishers
+                        .mask
+                        .as_ref()
+                        .unwrap()
+                        .publish(mask_array("r1", again, 9900))
+                        .unwrap();
+                }
+            }
+            thread::sleep(Duration::from_millis(100));
         }
-    }
-}
-
-impl Drop for Feeder {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        if let Some(h) = self.handle.take() {
-            let _ = h.join();
-        }
+    });
+    Background {
+        stop,
+        handle: Some(handle),
     }
 }
 
@@ -195,14 +92,15 @@ fn run_checker(
 
 #[test]
 fn returns_the_complete_request_and_ignores_the_distractor() {
-    let topics = topics("e2e_collect_complete");
-    let _feeder = Feeder::start(
+    let prefix = "e2e_collect_complete";
+    let topics = topics(prefix, &FOUR);
+    let _feeder = feeder(
         "fake_pipeline_complete",
-        topics.clone(),
+        prefix,
         Script {
             distractor_r0: true,
             other_complete: false,
-            r1: OutputKind::ALL.to_vec(),
+            r1: FOUR.to_vec(),
             r1_mask_again: None,
         },
     );
@@ -224,15 +122,48 @@ fn returns_the_complete_request_and_ignores_the_distractor() {
     assert_eq!(pose.items[0].position_x, 0.1);
     let pose_cmp = got.pose_comparison.expect("pose comparison");
     assert_eq!(pose_cmp.request_id, "r1");
-    assert_eq!(pose_cmp.items[0].distance, 0.05);
+    assert_eq!(pose_cmp.items[0].distance, 12.0);
+    assert_eq!(got.mark_offset, None);
+}
+
+#[test]
+fn collects_only_the_specified_mark_offset_output() {
+    let prefix = "e2e_collect_mark_only";
+    let topics = topics(prefix, &[OutputKind::MarkOffset]);
+    let _feeder = feeder(
+        "fake_pipeline_mark_only",
+        prefix,
+        Script {
+            distractor_r0: true,
+            other_complete: false,
+            r1: vec![OutputKind::MaskComparison, OutputKind::MarkOffset],
+            r1_mask_again: None,
+        },
+    );
+
+    let got = run_checker(
+        "e2e_check_mark_only",
+        &topics,
+        "r1",
+        Duration::from_secs(20),
+    )
+    .expect("the only specified output of r1 was published");
+
+    assert_eq!(got.request_id, "r1");
+    assert_eq!(got.mark_offset, Some(mark_offset_summary("r1", 0)));
+    assert_eq!(got.mask_comparison, None);
+    assert_eq!(got.object_geometry, None);
+    assert_eq!(got.object_pose, None);
+    assert_eq!(got.pose_comparison, None);
 }
 
 #[test]
 fn times_out_naming_the_missing_topic() {
-    let topics = topics("e2e_collect_timeout");
-    let _feeder = Feeder::start(
+    let prefix = "e2e_collect_timeout";
+    let topics = topics(prefix, &FOUR);
+    let _feeder = feeder(
         "fake_pipeline_timeout",
-        topics.clone(),
+        prefix,
         Script {
             distractor_r0: false,
             other_complete: false,
@@ -253,6 +184,7 @@ fn times_out_naming_the_missing_topic() {
         "collect must give up near its timeout"
     );
 
+    let pose_cmp_topic = topic(prefix, OutputKind::PoseComparison);
     match &err {
         CollectError::Timeout {
             request_id,
@@ -261,32 +193,80 @@ fn times_out_naming_the_missing_topic() {
             assert_eq!(request_id, "r1");
             assert_eq!(
                 missing,
-                &vec![(OutputKind::PoseComparison, topics.pose_comparison.clone())]
+                &vec![(OutputKind::PoseComparison, pose_cmp_topic.clone())]
             );
         }
         other => panic!("expected a timeout, got {other:?}"),
     }
     let msg = err.to_string();
-    assert!(msg.contains(&topics.pose_comparison), "{msg}");
-    assert!(!msg.contains(&topics.object_pose), "{msg}");
+    assert!(msg.contains(&pose_cmp_topic), "{msg}");
+    assert!(
+        !msg.contains(&topic(prefix, OutputKind::ObjectPose)),
+        "{msg}"
+    );
+}
+
+#[test]
+fn times_out_naming_only_the_missing_specified_output() {
+    let prefix = "e2e_collect_mark_missing";
+    let topics = topics(prefix, &[OutputKind::ObjectPose, OutputKind::MarkOffset]);
+    let _feeder = feeder(
+        "fake_pipeline_mark_missing",
+        prefix,
+        Script {
+            distractor_r0: true,
+            other_complete: false,
+            r1: vec![OutputKind::ObjectPose],
+            r1_mask_again: None,
+        },
+    );
+
+    let started = Instant::now();
+    let err = run_checker(
+        "e2e_check_mark_missing",
+        &topics,
+        "r1",
+        Duration::from_secs(3),
+    )
+    .expect_err("mark offset of r1 is never published");
+    assert!(
+        started.elapsed() < Duration::from_secs(15),
+        "collect must give up near its timeout"
+    );
+
+    let mark_topic = topic(prefix, OutputKind::MarkOffset);
+    match &err {
+        CollectError::Timeout {
+            request_id,
+            missing,
+        } => {
+            assert_eq!(request_id, "r1");
+            assert_eq!(missing, &vec![(OutputKind::MarkOffset, mark_topic.clone())]);
+        }
+        other => panic!("expected a timeout, got {other:?}"),
+    }
+    let msg = err.to_string();
+    assert!(msg.contains(&mark_topic), "{msg}");
+    assert!(!msg.contains("mask_comparison"), "{msg}");
 }
 
 #[test]
 fn returns_the_requested_id_when_another_id_is_also_complete() {
-    let topics = topics("e2e_collect_targeted");
-    let _feeder = Feeder::start(
+    let prefix = "e2e_collect_targeted";
+    let topics = topics(prefix, &FIVE);
+    let _feeder = feeder(
         "fake_pipeline_targeted",
-        topics.clone(),
+        prefix,
         Script {
             distractor_r0: false,
             other_complete: true,
-            r1: OutputKind::ALL.to_vec(),
+            r1: FIVE.to_vec(),
             r1_mask_again: None,
         },
     );
 
     let got = run_checker("e2e_check_targeted", &topics, "r1", Duration::from_secs(20))
-        .expect("all four outputs of r1 were published");
+        .expect("all five outputs of r1 were published");
 
     assert_eq!(got.request_id, "r1");
     let mask = got.mask_comparison.expect("mask comparison");
@@ -299,15 +279,17 @@ fn returns_the_requested_id_when_another_id_is_also_complete() {
     assert_eq!(got.object_pose.expect("object pose").request_id, "r1");
     let pose_cmp = got.pose_comparison.expect("pose comparison");
     assert_eq!(pose_cmp.request_id, "r1");
-    assert_eq!(pose_cmp.items[0].distance, 0.05);
+    assert_eq!(pose_cmp.items[0].distance, 12.0);
+    assert_eq!(got.mark_offset, Some(mark_offset_summary("r1", 0)));
 }
 
 #[test]
-fn times_out_naming_all_four_topics_when_only_another_id_arrives() {
-    let topics = topics("e2e_collect_other_only");
-    let _feeder = Feeder::start(
+fn times_out_naming_every_specified_topic_when_only_another_id_arrives() {
+    let prefix = "e2e_collect_other_only";
+    let topics = topics(prefix, &FIVE);
+    let _feeder = feeder(
         "fake_pipeline_other_only",
-        topics.clone(),
+        prefix,
         Script {
             distractor_r0: false,
             other_complete: true,
@@ -335,32 +317,27 @@ fn times_out_naming_all_four_topics_when_only_another_id_arrives() {
             missing,
         } => {
             assert_eq!(request_id, "r1");
-            assert_eq!(
-                missing,
-                &OutputKind::ALL
-                    .into_iter()
-                    .map(|k| (k, topics.get(k).to_string()))
-                    .collect::<Vec<_>>()
-            );
+            assert_eq!(missing, &topics.0);
         }
         other => panic!("expected a timeout, got {other:?}"),
     }
     let msg = err.to_string();
-    for kind in OutputKind::ALL {
-        assert!(msg.contains(topics.get(kind)), "{msg}");
+    for (_, t) in &topics.0 {
+        assert!(msg.contains(t.as_str()), "{msg}");
     }
 }
 
 #[test]
 fn keeps_the_first_message_when_an_output_arrives_twice() {
-    let topics = topics("e2e_collect_first_wins");
-    let _feeder = Feeder::start(
+    let prefix = "e2e_collect_first_wins";
+    let topics = topics(prefix, &FOUR);
+    let _feeder = feeder(
         "fake_pipeline_first_wins",
-        topics.clone(),
+        prefix,
         Script {
             distractor_r0: false,
             other_complete: false,
-            r1: OutputKind::ALL.to_vec(),
+            r1: FOUR.to_vec(),
             r1_mask_again: Some(99.0),
         },
     );

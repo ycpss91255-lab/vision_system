@@ -1,123 +1,44 @@
+mod common;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::{Duration, Instant};
 
+use common::*;
 use e2e_check::e2e_core::{Collected, OutputKind};
 use e2e_check::rclrs::*;
 use e2e_check::{run_and_collect, RunError, RunTarget, Topics};
 use ros_env::pipeline_scheduler_msgs::srv::{Run, Run_Request, Run_Response};
-use ros_env::vision_interfaces::msg::{
-    MaskComparison, MaskComparisonArray, ObjectGeometry, ObjectGeometryArray, ObjectPose,
-    ObjectPoseArray, PoseComparison, PoseComparisonArray, RequestHeader,
-};
-
-fn topics(prefix: &str) -> Topics {
-    Topics {
-        mask_comparison: format!("/{prefix}/mask_comparisons"),
-        object_geometry: format!("/{prefix}/object_geometries"),
-        object_pose: format!("/{prefix}/object_poses"),
-        pose_comparison: format!("/{prefix}/pose_comparisons"),
-    }
-}
 
 fn target(prefix: &str) -> RunTarget {
     RunTarget {
         service: format!("/{prefix}/run"),
-        pipeline: "vision_v1".into(),
+        pipeline: "pipeline_a".into(),
     }
 }
 
-fn header(request_id: &str) -> RequestHeader {
-    RequestHeader {
-        request_id: request_id.into(),
-        ..Default::default()
-    }
-}
-
-fn mask_array(request_id: &str, centroid_distance: f64) -> MaskComparisonArray {
-    MaskComparisonArray {
-        header: header(request_id),
-        comparisons: vec![MaskComparison {
-            prompt_name_a: "a".into(),
-            prompt_name_b: "b".into(),
-            centroid_distance,
-            ..Default::default()
-        }],
-    }
-}
-
-fn geometry_array(request_id: &str) -> ObjectGeometryArray {
-    ObjectGeometryArray {
-        header: header(request_id),
-        geometries: vec![ObjectGeometry {
-            prompt_name: "a".into(),
-            ..Default::default()
-        }],
-    }
-}
-
-fn pose_array(request_id: &str) -> ObjectPoseArray {
-    ObjectPoseArray {
-        header: header(request_id),
-        poses: vec![ObjectPose {
-            prompt_name: "a".into(),
-            ..Default::default()
-        }],
-    }
-}
-
-fn pose_cmp_array(request_id: &str, distance: f64) -> PoseComparisonArray {
-    PoseComparisonArray {
-        header: header(request_id),
-        comparisons: vec![PoseComparison {
-            prompt_name: "a".into(),
-            distance,
-            ..Default::default()
-        }],
-    }
-}
-
-struct Background {
-    stop: Arc<AtomicBool>,
-    handle: Option<JoinHandle<()>>,
-}
-
-impl Drop for Background {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        if let Some(h) = self.handle.take() {
-            let _ = h.join();
-        }
-    }
-}
-
-fn fake_pipeline(name: &str, topics: Topics, ids: Vec<(&'static str, f64)>) -> Background {
+fn fake_pipeline(
+    name: &str,
+    prefix: &str,
+    kinds: &[OutputKind],
+    ids: Vec<(&'static str, f64)>,
+) -> Background {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let name = name.to_string();
+    let prefix = prefix.to_string();
+    let kinds = kinds.to_vec();
     let handle = thread::spawn(move || {
         let context = Context::default_from_env().expect("pipeline context");
         let executor = context.create_basic_executor();
         let node = executor.create_node(name.as_str()).expect("pipeline node");
-        let mask = node
-            .create_publisher::<MaskComparisonArray>(topics.mask_comparison.as_str())
-            .unwrap();
-        let geometry = node
-            .create_publisher::<ObjectGeometryArray>(topics.object_geometry.as_str())
-            .unwrap();
-        let pose = node
-            .create_publisher::<ObjectPoseArray>(topics.object_pose.as_str())
-            .unwrap();
-        let pose_cmp = node
-            .create_publisher::<PoseComparisonArray>(topics.pose_comparison.as_str())
-            .unwrap();
+        let publishers = Publishers::new(&node, &prefix, &kinds);
         while !flag.load(Ordering::SeqCst) {
             for (id, value) in &ids {
-                mask.publish(mask_array(id, *value)).unwrap();
-                geometry.publish(geometry_array(id)).unwrap();
-                pose.publish(pose_array(id)).unwrap();
-                pose_cmp.publish(pose_cmp_array(id, *value)).unwrap();
+                for kind in &kinds {
+                    publishers.publish(*kind, id, *value);
+                }
             }
             thread::sleep(Duration::from_millis(100));
         }
@@ -184,11 +105,13 @@ fn run_checker(
 
 #[test]
 fn accepted_request_is_collected_by_the_returned_request_id() {
-    let topics = topics("e2e_run_accepted");
-    let target = target("e2e_run_accepted");
+    let prefix = "e2e_run_accepted";
+    let topics = topics(prefix, &FOUR);
+    let target = target(prefix);
     let _pipeline = fake_pipeline(
         "fake_pipeline_accepted",
-        topics.clone(),
+        prefix,
+        &FIVE,
         vec![("other", 77.0), ("req-7", 12.0)],
     );
     let (_scheduler, received) = fake_run_service(
@@ -214,11 +137,12 @@ fn accepted_request_is_collected_by_the_returned_request_id() {
     let pose_cmp = got.pose_comparison.expect("pose comparison");
     assert_eq!(pose_cmp.request_id, "req-7");
     assert_eq!(pose_cmp.items[0].distance, 12.0);
+    assert_eq!(got.mark_offset, None);
 
     let received = received.lock().unwrap();
     assert_eq!(received.len(), 1, "exactly one Run request");
     let request = &received[0];
-    assert_eq!(request.pipeline, "vision_v1");
+    assert_eq!(request.pipeline, "pipeline_a");
     assert_eq!(
         request.outputs,
         vec![
@@ -233,12 +157,105 @@ fn accepted_request_is_collected_by_the_returned_request_id() {
 }
 
 #[test]
+fn run_outputs_follow_the_specified_outputs_in_order() {
+    let prefix = "e2e_run_order";
+    let topics = topics(
+        prefix,
+        &[
+            OutputKind::PoseComparison,
+            OutputKind::MarkOffset,
+            OutputKind::MaskComparison,
+        ],
+    );
+    let target = target(prefix);
+    let _pipeline = fake_pipeline(
+        "fake_pipeline_order",
+        prefix,
+        &FIVE,
+        vec![("other", 77.0), ("req-8", 12.0)],
+    );
+    let (_scheduler, received) =
+        fake_run_service("fake_scheduler_order", &target.service, accepted("req-8"));
+
+    let got = run_checker(
+        "e2e_check_run_order",
+        &topics,
+        &target,
+        Duration::from_secs(20),
+    )
+    .expect("the accepted request is collected");
+
+    assert_eq!(got.request_id, "req-8");
+    assert_eq!(got.mark_offset, Some(mark_offset_summary("req-8", 0)));
+    assert_eq!(
+        got.mask_comparison.expect("mask comparison").request_id,
+        "req-8"
+    );
+    assert_eq!(
+        got.pose_comparison.expect("pose comparison").request_id,
+        "req-8"
+    );
+    assert_eq!(got.object_geometry, None);
+    assert_eq!(got.object_pose, None);
+
+    let received = received.lock().unwrap();
+    assert_eq!(received.len(), 1, "exactly one Run request");
+    assert_eq!(
+        received[0].outputs,
+        vec![
+            "pose_comparison".to_string(),
+            "mark_offset".to_string(),
+            "mask_comparison".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn only_mark_offset_needs_a_publisher_when_it_is_the_only_output() {
+    let prefix = "e2e_run_mark_only";
+    let topics = topics(prefix, &[OutputKind::MarkOffset]);
+    let target = target(prefix);
+    let _pipeline = fake_pipeline(
+        "fake_pipeline_mark_only",
+        prefix,
+        &[OutputKind::MarkOffset],
+        vec![("other", 77.0), ("req-m", 0.0)],
+    );
+    let (_scheduler, received) = fake_run_service(
+        "fake_scheduler_mark_only",
+        &target.service,
+        accepted("req-m"),
+    );
+
+    let got = run_checker(
+        "e2e_check_run_mark_only",
+        &topics,
+        &target,
+        Duration::from_secs(20),
+    )
+    .expect("the other outputs have no publisher and are not waited for");
+
+    assert_eq!(got.request_id, "req-m");
+    assert_eq!(got.mark_offset, Some(mark_offset_summary("req-m", 0)));
+    assert_eq!(got.mask_comparison, None);
+    assert_eq!(got.object_geometry, None);
+    assert_eq!(got.object_pose, None);
+    assert_eq!(got.pose_comparison, None);
+    assert_eq!(
+        received.lock().unwrap()[0].outputs,
+        vec!["mark_offset".to_string()]
+    );
+}
+
+#[test]
 fn rejected_request_is_an_error_carrying_the_reason() {
-    let topics = topics("e2e_run_rejected");
-    let target = target("e2e_run_rejected");
+    let prefix = "e2e_run_rejected";
+    let topics = topics(prefix, &FOUR);
+    let target = target(prefix);
     let _pipeline = fake_pipeline(
         "fake_pipeline_rejected",
-        topics.clone(),
+        prefix,
+        &FOUR,
         vec![("other", 77.0)],
     );
     let (_scheduler, received) = fake_run_service(
@@ -269,11 +286,13 @@ fn rejected_request_is_an_error_carrying_the_reason() {
 
 #[test]
 fn accepted_with_an_empty_request_id_is_an_error_without_collecting() {
-    let topics = topics("e2e_run_empty_id");
-    let target = target("e2e_run_empty_id");
+    let prefix = "e2e_run_empty_id";
+    let topics = topics(prefix, &FOUR);
+    let target = target(prefix);
     let _pipeline = fake_pipeline(
         "fake_pipeline_empty_id",
-        topics.clone(),
+        prefix,
+        &FOUR,
         vec![("", 12.0), ("other", 77.0)],
     );
     let (_scheduler, received) =
@@ -298,8 +317,15 @@ fn accepted_with_an_empty_request_id_is_an_error_without_collecting() {
 
 #[test]
 fn without_publishers_times_out_naming_unmatched_topics_and_sends_nothing() {
-    let topics = topics("e2e_run_unmatched");
-    let target = target("e2e_run_unmatched");
+    let prefix = "e2e_run_unmatched";
+    let topics = topics(prefix, &[OutputKind::MarkOffset, OutputKind::ObjectPose]);
+    let target = target(prefix);
+    let _pipeline = fake_pipeline(
+        "fake_pipeline_unmatched",
+        prefix,
+        &[OutputKind::MaskComparison],
+        vec![("other", 77.0)],
+    );
     let (_scheduler, received) = fake_run_service(
         "fake_scheduler_unmatched",
         &target.service,
@@ -320,19 +346,14 @@ fn without_publishers_times_out_naming_unmatched_topics_and_sends_nothing() {
     );
 
     match &err {
-        RunError::Unmatched { missing } => assert_eq!(
-            missing,
-            &OutputKind::ALL
-                .into_iter()
-                .map(|k| (k, topics.get(k).to_string()))
-                .collect::<Vec<_>>()
-        ),
+        RunError::Unmatched { missing } => assert_eq!(missing, &topics.0),
         other => panic!("expected unmatched topics, got {other:?}"),
     }
     let msg = err.to_string();
-    for kind in OutputKind::ALL {
-        assert!(msg.contains(topics.get(kind)), "{msg}");
+    for (_, t) in &topics.0 {
+        assert!(msg.contains(t.as_str()), "{msg}");
     }
+    assert!(!msg.contains("mask_comparison"), "{msg}");
     assert!(
         received.lock().unwrap().is_empty(),
         "no Run request may be sent"
@@ -341,11 +362,13 @@ fn without_publishers_times_out_naming_unmatched_topics_and_sends_nothing() {
 
 #[test]
 fn missing_run_service_times_out() {
-    let topics = topics("e2e_run_no_service");
-    let target = target("e2e_run_no_service");
+    let prefix = "e2e_run_no_service";
+    let topics = topics(prefix, &FOUR);
+    let target = target(prefix);
     let _pipeline = fake_pipeline(
         "fake_pipeline_no_service",
-        topics.clone(),
+        prefix,
+        &FOUR,
         vec![("other", 77.0)],
     );
 
@@ -369,55 +392,46 @@ fn missing_run_service_times_out() {
     assert!(err.to_string().contains(&target.service), "{err}");
 }
 
+type Counts = Arc<Mutex<Vec<(OutputKind, usize)>>>;
+
 fn fake_eager_scheduler(
     name: &str,
-    topics: Topics,
+    prefix: &str,
+    wait_for: &[OutputKind],
     service: &str,
     request_id: &'static str,
-) -> Background {
+) -> (Background, Counts) {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
+    let counts: Counts = Arc::new(Mutex::new(Vec::new()));
+    let log = counts.clone();
     let name = name.to_string();
+    let prefix = prefix.to_string();
+    let wait_for = wait_for.to_vec();
     let service = service.to_string();
     let handle = thread::spawn(move || {
         let context = Context::default_from_env().expect("scheduler context");
         let mut executor = context.create_basic_executor();
         let node = executor.create_node(name.as_str()).expect("scheduler node");
-        let mask = node
-            .create_publisher::<MaskComparisonArray>(topics.mask_comparison.as_str())
-            .unwrap();
-        let geometry = node
-            .create_publisher::<ObjectGeometryArray>(topics.object_geometry.as_str())
-            .unwrap();
-        let pose = node
-            .create_publisher::<ObjectPoseArray>(topics.object_pose.as_str())
-            .unwrap();
-        let pose_cmp = node
-            .create_publisher::<PoseComparisonArray>(topics.pose_comparison.as_str())
-            .unwrap();
+        let publishers = Publishers::new(&node, &prefix, &FIVE);
         let _service = node
             .create_service::<Run, _>(service.as_str(), move |_request: Run_Request| {
                 let deadline = Instant::now() + Duration::from_secs(5);
-                loop {
-                    let counts = [
-                        mask.get_subscription_count().unwrap(),
-                        geometry.get_subscription_count().unwrap(),
-                        pose.get_subscription_count().unwrap(),
-                        pose_cmp.get_subscription_count().unwrap(),
-                    ];
-                    if counts.iter().all(|c| *c >= 1) {
-                        break;
-                    }
+                while wait_for.iter().any(|k| publishers.subscriptions(*k) == 0) {
                     assert!(
                         Instant::now() < deadline,
-                        "scheduler publishers never saw the checker: {counts:?}"
+                        "scheduler publishers never saw the checker"
                     );
                     thread::sleep(Duration::from_millis(10));
                 }
-                mask.publish(mask_array(request_id, 12.0)).unwrap();
-                geometry.publish(geometry_array(request_id)).unwrap();
-                pose.publish(pose_array(request_id)).unwrap();
-                pose_cmp.publish(pose_cmp_array(request_id, 12.0)).unwrap();
+                thread::sleep(Duration::from_millis(200));
+                *log.lock().unwrap() = FIVE
+                    .into_iter()
+                    .map(|k| (k, publishers.subscriptions(k)))
+                    .collect();
+                for kind in FIVE {
+                    publishers.publish(kind, request_id, 12.0);
+                }
                 thread::sleep(Duration::from_millis(200));
                 accepted(request_id)
             })
@@ -428,19 +442,24 @@ fn fake_eager_scheduler(
             }
         }
     });
-    Background {
-        stop,
-        handle: Some(handle),
-    }
+    (
+        Background {
+            stop,
+            handle: Some(handle),
+        },
+        counts,
+    )
 }
 
 #[test]
 fn outputs_published_before_the_response_arrives_are_still_collected() {
-    let topics = topics("e2e_run_eager");
-    let target = target("e2e_run_eager");
-    let _scheduler = fake_eager_scheduler(
+    let prefix = "e2e_run_eager";
+    let topics = topics(prefix, &FOUR);
+    let target = target(prefix);
+    let (_scheduler, _counts) = fake_eager_scheduler(
         "fake_scheduler_eager",
-        topics.clone(),
+        prefix,
+        &FOUR,
         &target.service,
         "req-9",
     );
@@ -462,4 +481,47 @@ fn outputs_published_before_the_response_arrives_are_still_collected() {
         got.pose_comparison.expect("pose comparison").request_id,
         "req-9"
     );
+}
+
+#[test]
+fn only_the_specified_outputs_are_subscribed() {
+    let prefix = "e2e_run_subscribed";
+    let specified = [OutputKind::MarkOffset, OutputKind::ObjectGeometry];
+    let topics = topics(prefix, &specified);
+    let target = target(prefix);
+    let (_scheduler, counts) = fake_eager_scheduler(
+        "fake_scheduler_subscribed",
+        prefix,
+        &specified,
+        &target.service,
+        "req-s",
+    );
+
+    let got = run_checker(
+        "e2e_check_run_subscribed",
+        &topics,
+        &target,
+        Duration::from_secs(10),
+    )
+    .expect("the specified outputs are collected");
+
+    assert_eq!(got.request_id, "req-s");
+    assert_eq!(got.mark_offset, Some(mark_offset_summary("req-s", 0)));
+    assert_eq!(
+        got.object_geometry.expect("object geometry").request_id,
+        "req-s"
+    );
+    assert_eq!(got.mask_comparison, None);
+    assert_eq!(got.object_pose, None);
+    assert_eq!(got.pose_comparison, None);
+
+    let counts = counts.lock().unwrap();
+    for (kind, count) in counts.iter() {
+        if specified.contains(kind) {
+            assert_eq!(*count, 1, "{kind} must be subscribed once");
+        } else {
+            assert_eq!(*count, 0, "{kind} must not be subscribed");
+        }
+    }
+    assert_eq!(counts.len(), FIVE.len());
 }
