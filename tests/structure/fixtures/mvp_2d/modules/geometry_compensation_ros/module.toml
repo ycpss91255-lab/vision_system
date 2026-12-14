@@ -1,0 +1,14 @@
+[module]
+name = "geometry_compensation_ros"
+
+[[inputs]]
+port = "mark_a"
+type = "vision_interfaces/msg/SegmentationResult"
+
+[[inputs]]
+port = "mark_b"
+type = "vision_interfaces/msg/SegmentationResult"
+
+[[outputs]]
+port = "result"
+type = "vision_interfaces/msg/MarkOffsetResult"
