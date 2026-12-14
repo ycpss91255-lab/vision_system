@@ -383,3 +383,109 @@ fn a_sixteen_bit_mask_is_an_error_naming_the_file() {
         "{err}"
     );
 }
+
+#[test]
+fn a_duplicate_name_is_an_error_through_load() {
+    let dir = scratch("duplicate_name_load");
+    let a = fixture(&dir, "mark_a", "/prompts/mark_a", 2, 2, 1);
+    let b = fixture(&dir, "mark_b", "/prompts/mark_b", 2, 2, 2);
+    let config = dir.join("prompts.toml");
+    write_config(
+        &config,
+        &[
+            entry(&a),
+            Entry {
+                name: "mark_a",
+                ..entry(&b)
+            },
+        ],
+    );
+
+    let err = load(&config).expect_err("names must be unique");
+    assert!(err.to_string().contains("mark_a"), "{err}");
+}
+
+#[test]
+fn invalid_toml_is_an_error() {
+    let err = parse_config("[[prompt]\nname = ").expect_err("not TOML");
+    assert!(err.to_string().contains("invalid config"), "{err}");
+}
+
+fn write_palette(path: &std::path::Path, width: u32, height: u32, palette: &[u8], indices: &[u8]) {
+    let file = fs::File::create(path).unwrap();
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
+    encoder.set_color(png::ColorType::Indexed);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_palette(palette.to_vec());
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(indices).unwrap();
+}
+
+#[test]
+fn a_palette_image_is_expanded_to_rgb8() {
+    let dir = scratch("palette_image");
+    let f = fixture(&dir, "mark_a", "/prompts/mark_a", 3, 1, 1);
+    let image = dir.join("palette_image.png");
+    write_palette(&image, 3, 1, &[10, 20, 30, 40, 50, 60], &[1, 0, 1]);
+    let config = single(&dir, &f, &image, &f.mask);
+
+    let loaded = load(&config).expect("palette image is accepted");
+    let msg = &loaded[0].prompt.image;
+    assert_eq!(msg.encoding, "rgb8");
+    assert_eq!(msg.step, 9);
+    assert_eq!(msg.data, vec![40, 50, 60, 10, 20, 30, 40, 50, 60]);
+}
+
+#[test]
+fn a_palette_mask_uses_the_first_channel_of_its_colour() {
+    let dir = scratch("palette_mask");
+    let f = fixture(&dir, "mark_a", "/prompts/mark_a", 3, 1, 1);
+    let mask = dir.join("palette_mask.png");
+    write_palette(&mask, 3, 1, &[0, 255, 255, 200, 0, 0], &[0, 1, 0]);
+    let config = single(&dir, &f, &f.image, &mask);
+
+    let loaded = load(&config).expect("palette mask is accepted");
+    assert_eq!(loaded[0].prompt.mask.encoding, "mono8");
+    assert_eq!(loaded[0].prompt.mask.data, vec![0, 255, 0]);
+}
+
+#[test]
+fn a_grey_alpha_image_drops_alpha_and_copies_grey() {
+    let dir = scratch("grey_alpha_image");
+    let f = fixture(&dir, "mark_a", "/prompts/mark_a", 2, 1, 1);
+    let image = dir.join("grey_alpha_image.png");
+    write_png(
+        &image,
+        2,
+        1,
+        png::ColorType::GrayscaleAlpha,
+        png::BitDepth::Eight,
+        &[9, 0, 200, 255],
+    );
+    let config = single(&dir, &f, &image, &f.mask);
+
+    let loaded = load(&config).expect("grey + alpha image is accepted");
+    let msg = &loaded[0].prompt.image;
+    assert_eq!(msg.encoding, "rgb8");
+    assert_eq!(msg.step, 6);
+    assert_eq!(msg.data, vec![9, 9, 9, 200, 200, 200]);
+}
+
+#[test]
+fn a_grey_alpha_mask_uses_its_grey_channel_thresholded() {
+    let dir = scratch("grey_alpha_mask");
+    let f = fixture(&dir, "mark_a", "/prompts/mark_a", 2, 1, 1);
+    let mask = dir.join("grey_alpha_mask.png");
+    write_png(
+        &mask,
+        2,
+        1,
+        png::ColorType::GrayscaleAlpha,
+        png::BitDepth::Eight,
+        &[100, 255, 130, 0],
+    );
+    let config = single(&dir, &f, &f.image, &mask);
+
+    let loaded = load(&config).expect("grey + alpha mask is accepted");
+    assert_eq!(loaded[0].prompt.mask.data, vec![0, 255]);
+}
