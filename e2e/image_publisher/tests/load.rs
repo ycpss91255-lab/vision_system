@@ -184,3 +184,83 @@ fn sixteen_bit_png_in_folder_is_named() {
     let err = load_frames(&dir).unwrap_err();
     assert!(err.to_string().contains(&*bad.to_string_lossy()), "{err}");
 }
+
+#[test]
+fn grayscale_alpha_png_is_copied_to_three_channels() {
+    let dir = scratch("gray_alpha");
+    let path = dir.join("mark_c.png");
+    let gray_alpha: Vec<u8> = (0..WIDTH * HEIGHT * 2)
+        .map(|i| (i * 13 + 5) as u8)
+        .collect();
+    write_png_as(
+        &path,
+        png::ColorType::GrayscaleAlpha,
+        png::BitDepth::Eight,
+        &gray_alpha,
+    );
+    let expected: Vec<u8> = gray_alpha
+        .chunks(2)
+        .flat_map(|px| [px[0], px[0], px[0]])
+        .collect();
+    let frames = load_frames(&path).unwrap();
+    assert_eq!(frames[0].data, expected);
+}
+
+#[test]
+fn indexed_png_is_expanded_to_rgb8() {
+    let dir = scratch("indexed");
+    let path = dir.join("mark_d.png");
+    let palette: [[u8; 3]; 4] = [[200, 10, 20], [30, 220, 40], [50, 60, 240], [7, 8, 9]];
+    let indices: Vec<u8> = (0..WIDTH * HEIGHT).map(|i| (i % 4) as u8).collect();
+    let file = std::io::BufWriter::new(fs::File::create(&path).unwrap());
+    let mut encoder = png::Encoder::new(file, WIDTH, HEIGHT);
+    encoder.set_color(png::ColorType::Indexed);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_palette(palette.concat());
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&indices).unwrap();
+    writer.finish().unwrap();
+    let expected: Vec<u8> = indices.iter().flat_map(|i| palette[*i as usize]).collect();
+    let frames = load_frames(&path).unwrap();
+    assert_eq!(frames[0].width, WIDTH);
+    assert_eq!(frames[0].height, HEIGHT);
+    assert_eq!(frames[0].data, expected);
+}
+
+fn pack_row(values: &[u8], bits: u8) -> Vec<u8> {
+    let per_byte = (8 / bits) as usize;
+    values
+        .chunks(per_byte)
+        .map(|chunk| {
+            chunk.iter().enumerate().fold(0u8, |byte, (i, v)| {
+                byte | (v << (8 - bits as usize * (i + 1)))
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn low_bit_depth_grayscale_png_is_scaled_to_rgb8() {
+    let dir = scratch("gray_low_bit");
+    for (bits, depth) in [
+        (1u8, png::BitDepth::One),
+        (2, png::BitDepth::Two),
+        (4, png::BitDepth::Four),
+    ] {
+        let path = dir.join(format!("gray{bits}.png"));
+        let max = (1u16 << bits) as u8 - 1;
+        let values: Vec<u8> = (0..WIDTH * HEIGHT).map(|i| (i as u8) % (max + 1)).collect();
+        let packed: Vec<u8> = values
+            .chunks(WIDTH as usize)
+            .flat_map(|row| pack_row(row, bits))
+            .collect();
+        write_png_as(&path, png::ColorType::Grayscale, depth, &packed);
+        let expected: Vec<u8> = values
+            .iter()
+            .map(|v| (u16::from(*v) * 255 / u16::from(max)) as u8)
+            .flat_map(|v| [v, v, v])
+            .collect();
+        let frames = load_frames(&path).unwrap();
+        assert_eq!(frames[0].data, expected, "{bits}-bit");
+    }
+}
