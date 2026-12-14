@@ -563,29 +563,15 @@ fn check_mark_offset(collected: &Collected, expected: &Expected, violations: &mu
         if reported.contains(&c.prompt_name.as_str()) {
             continue;
         }
-        let matches: Vec<&MarkSummary> = received
-            .marks
-            .iter()
-            .filter(|m| m.prompt_name == c.prompt_name)
-            .collect();
-        let mark = match matches.as_slice() {
-            [] => {
+        let mark = match unique_mark(&received.marks, &c.prompt_name) {
+            Ok(mark) => mark,
+            Err(violation) => {
                 reported.push(&c.prompt_name);
-                violations.push(Violation::MarkMissing {
-                    prompt_name: c.prompt_name.clone(),
-                });
-                continue;
-            }
-            [mark] => mark,
-            _ => {
-                reported.push(&c.prompt_name);
-                violations.push(Violation::DuplicateMark {
-                    prompt_name: c.prompt_name.clone(),
-                });
+                violations.push(violation);
                 continue;
             }
         };
-        match compare(*mark, &c.field, c.value, c.tol) {
+        match compare(mark, &c.field, c.value, c.tol) {
             Some(Mismatch::NotANumber) => violations.push(Violation::MarkNotANumber {
                 prompt_name: c.prompt_name.clone(),
                 field: c.field.clone(),
@@ -601,6 +587,22 @@ fn check_mark_offset(collected: &Collected, expected: &Expected, violations: &mu
             }
             None => {}
         }
+    }
+}
+
+fn unique_mark<'a>(
+    marks: &'a [MarkSummary],
+    prompt_name: &str,
+) -> Result<&'a MarkSummary, Violation> {
+    let mut matches = marks.iter().filter(|m| m.prompt_name == prompt_name);
+    match (matches.next(), matches.next()) {
+        (Some(mark), None) => Ok(mark),
+        (None, _) => Err(Violation::MarkMissing {
+            prompt_name: prompt_name.to_string(),
+        }),
+        (Some(_), Some(_)) => Err(Violation::DuplicateMark {
+            prompt_name: prompt_name.to_string(),
+        }),
     }
 }
 
