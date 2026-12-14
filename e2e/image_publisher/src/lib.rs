@@ -192,10 +192,11 @@ pub fn qos() -> QoSProfile {
 
 pub fn run(node: &Node, args: &cli::Args, stop: &AtomicBool) -> Result<(), RunError> {
     let frames = load_frames(&args.input)?;
-    let info = match &args.camera_info {
-        Some(path) => Some(load_camera_info(path)?),
-        None => None,
-    };
+    let info = args
+        .camera_info
+        .as_deref()
+        .map(load_camera_info)
+        .transpose()?;
     let image_pub = node.create_publisher::<Image>(args.topic.as_str().qos(qos()))?;
     let info_pub = match (info, &args.camera_info_topic) {
         (Some(info), Some(topic)) => Some((
