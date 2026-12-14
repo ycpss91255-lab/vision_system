@@ -1,12 +1,19 @@
 use std::fmt;
+use std::fs::{self, File};
+use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
 
 pub use rclrs;
 pub use ros_env;
 
-use rclrs::{Node, QoSProfile, RclrsError};
-use ros_env::sensor_msgs::msg::CameraInfo;
+use rclrs::{IntoPrimitiveOptions, Node, QoSProfile, RclrsError};
+use ros_env::builtin_interfaces::msg::Time;
+use ros_env::sensor_msgs::msg::{CameraInfo, Image};
+use ros_env::std_msgs::msg::Header;
+use yaml_rust2::{Yaml, YamlLoader};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
@@ -25,8 +32,15 @@ pub enum LoadError {
 }
 
 impl fmt::Display for LoadError {
-    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!()
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LoadError::NotFound(p) => write!(f, "{}: not found", p.display()),
+            LoadError::NotPng(p) => write!(f, "{}: not an 8-bit PNG", p.display()),
+            LoadError::EmptyDir(p) => write!(f, "{}: folder has no files", p.display()),
+            LoadError::InvalidCameraInfo { path, reason } => {
+                write!(f, "{}: invalid camera_info: {reason}", path.display())
+            }
+        }
     }
 }
 
@@ -39,27 +53,194 @@ pub enum RunError {
 }
 
 impl fmt::Display for RunError {
-    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!()
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RunError::Load(e) => write!(f, "{e}"),
+            RunError::Ros(e) => write!(f, "ROS: {e}"),
+        }
     }
 }
 
 impl std::error::Error for RunError {}
 
-pub fn load_frames(_path: &Path) -> Result<Vec<Frame>, LoadError> {
-    todo!()
+pub fn load_frames(path: &Path) -> Result<Vec<Frame>, LoadError> {
+    if path.is_dir() {
+        let mut files: Vec<PathBuf> = fs::read_dir(path)
+            .map_err(|_| LoadError::NotFound(path.to_path_buf()))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.is_file())
+            .collect();
+        if files.is_empty() {
+            return Err(LoadError::EmptyDir(path.to_path_buf()));
+        }
+        files.sort();
+        files.iter().map(|p| load_png(p)).collect()
+    } else if path.is_file() {
+        Ok(vec![load_png(path)?])
+    } else {
+        Err(LoadError::NotFound(path.to_path_buf()))
+    }
 }
 
-pub fn load_camera_info(_path: &Path) -> Result<CameraInfo, LoadError> {
-    todo!()
+fn load_png(path: &Path) -> Result<Frame, LoadError> {
+    let not_png = || LoadError::NotPng(path.to_path_buf());
+    let file = File::open(path).map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound => LoadError::NotFound(path.to_path_buf()),
+        _ => not_png(),
+    })?;
+    let mut decoder = png::Decoder::new(BufReader::new(file));
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut reader = decoder.read_info().map_err(|_| not_png())?;
+    let mut buf = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).map_err(|_| not_png())?;
+    if info.bit_depth != png::BitDepth::Eight {
+        return Err(not_png());
+    }
+    let buf = &buf[..info.buffer_size()];
+    let data = match info.color_type {
+        png::ColorType::Rgb => buf.to_vec(),
+        png::ColorType::Rgba => buf.chunks(4).flat_map(|px| [px[0], px[1], px[2]]).collect(),
+        png::ColorType::Grayscale => buf.iter().flat_map(|v| [*v, *v, *v]).collect(),
+        png::ColorType::GrayscaleAlpha => {
+            buf.chunks(2).flat_map(|px| [px[0], px[0], px[0]]).collect()
+        }
+        png::ColorType::Indexed => return Err(not_png()),
+    };
+    Ok(Frame {
+        path: path.to_path_buf(),
+        width: info.width,
+        height: info.height,
+        data,
+    })
+}
+
+pub fn load_camera_info(path: &Path) -> Result<CameraInfo, LoadError> {
+    let text = fs::read_to_string(path).map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound => LoadError::NotFound(path.to_path_buf()),
+        _ => LoadError::InvalidCameraInfo {
+            path: path.to_path_buf(),
+            reason: e.to_string(),
+        },
+    })?;
+    parse_camera_info(&text).map_err(|reason| LoadError::InvalidCameraInfo {
+        path: path.to_path_buf(),
+        reason,
+    })
+}
+
+fn parse_camera_info(text: &str) -> Result<CameraInfo, String> {
+    let docs = YamlLoader::load_from_str(text).map_err(|e| e.to_string())?;
+    let doc = docs.first().ok_or("empty document")?;
+    let size = |key: &str| {
+        doc[key]
+            .as_i64()
+            .and_then(|v| u32::try_from(v).ok())
+            .ok_or(format!("{key} must be a non-negative integer"))
+    };
+    let matrix = |key: &str| -> Result<Vec<f64>, String> {
+        doc[key]["data"]
+            .as_vec()
+            .ok_or(format!("{key}.data must be a list"))?
+            .iter()
+            .map(|v| number(v).ok_or(format!("{key}.data must hold numbers")))
+            .collect()
+    };
+    Ok(CameraInfo {
+        width: size("image_width")?,
+        height: size("image_height")?,
+        distortion_model: doc["distortion_model"]
+            .as_str()
+            .ok_or("distortion_model must be a string")?
+            .to_string(),
+        d: matrix("distortion_coefficients")?,
+        k: array(matrix("camera_matrix")?, "camera_matrix")?,
+        r: array(matrix("rectification_matrix")?, "rectification_matrix")?,
+        p: array(matrix("projection_matrix")?, "projection_matrix")?,
+        ..Default::default()
+    })
+}
+
+fn number(v: &Yaml) -> Option<f64> {
+    v.as_f64().or_else(|| v.as_i64().map(|i| i as f64))
+}
+
+fn array<const N: usize>(values: Vec<f64>, key: &str) -> Result<[f64; N], String> {
+    let len = values.len();
+    values
+        .try_into()
+        .map_err(|_| format!("{key}.data must hold {N} numbers, found {len}"))
 }
 
 pub fn qos() -> QoSProfile {
-    todo!()
+    QoSProfile::topics_default()
+        .best_effort()
+        .volatile()
+        .keep_last(5)
 }
 
-pub fn run(_node: &Node, _args: &cli::Args, _stop: &AtomicBool) -> Result<(), RunError> {
-    todo!()
+pub fn run(node: &Node, args: &cli::Args, stop: &AtomicBool) -> Result<(), RunError> {
+    let frames = load_frames(&args.input).map_err(RunError::Load)?;
+    let info = match &args.camera_info {
+        Some(path) => Some(load_camera_info(path).map_err(RunError::Load)?),
+        None => None,
+    };
+    let image_pub = node
+        .create_publisher::<Image>(args.topic.as_str().qos(qos()))
+        .map_err(RunError::Ros)?;
+    let info_pub = match (info, &args.camera_info_topic) {
+        (Some(info), Some(topic)) => Some((
+            node.create_publisher::<CameraInfo>(topic.as_str().qos(qos()))
+                .map_err(RunError::Ros)?,
+            info,
+        )),
+        _ => None,
+    };
+
+    let period = Duration::from_secs_f64(1.0 / args.rate_hz);
+    let mut next = Instant::now();
+    let mut index = 0;
+    while !stop.load(Ordering::SeqCst) {
+        let now = Instant::now();
+        if now < next {
+            thread::sleep((next - now).min(Duration::from_millis(10)));
+            continue;
+        }
+        next += period;
+        let header = Header {
+            stamp: stamp(node),
+            frame_id: args.frame_id.clone(),
+        };
+        let frame = &frames[index];
+        index = (index + 1) % frames.len();
+        image_pub
+            .publish(Image {
+                header: header.clone(),
+                height: frame.height,
+                width: frame.width,
+                encoding: "rgb8".into(),
+                is_bigendian: 0,
+                step: frame.width * 3,
+                data: frame.data.clone(),
+            })
+            .map_err(RunError::Ros)?;
+        if let Some((publisher, info)) = &info_pub {
+            publisher
+                .publish(CameraInfo {
+                    header,
+                    ..info.clone()
+                })
+                .map_err(RunError::Ros)?;
+        }
+    }
+    Ok(())
+}
+
+fn stamp(node: &Node) -> Time {
+    let nsec = node.get_clock().now().nsec;
+    Time {
+        sec: nsec.div_euclid(1_000_000_000) as i32,
+        nanosec: nsec.rem_euclid(1_000_000_000) as u32,
+    }
 }
 
 pub mod cli {
@@ -75,7 +256,51 @@ pub mod cli {
         pub camera_info_topic: Option<String>,
     }
 
-    pub fn parse<I: IntoIterator<Item = String>>(_args: I) -> Result<Args, String> {
-        todo!()
+    pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
+        let mut input = None;
+        let mut topic = None;
+        let mut rate_hz = None;
+        let mut frame_id = None;
+        let mut camera_info = None;
+        let mut camera_info_topic = None;
+        let mut it = args.into_iter();
+        while let Some(option) = it.next() {
+            if option == "--ros-args" {
+                break;
+            }
+            let slot = match option.as_str() {
+                "--input" => &mut input,
+                "--topic" => &mut topic,
+                "--rate-hz" => &mut rate_hz,
+                "--frame-id" => &mut frame_id,
+                "--camera-info" => &mut camera_info,
+                "--camera-info-topic" => &mut camera_info_topic,
+                _ => return Err(format!("unknown option {option}")),
+            };
+            *slot = Some(it.next().ok_or(format!("{option} needs a value"))?);
+        }
+        let required = |value: Option<String>, name: &str| value.ok_or(format!("missing {name}"));
+        let input = required(input, "--input")?;
+        let topic = required(topic, "--topic")?;
+        let rate_hz = required(rate_hz, "--rate-hz")?;
+        let frame_id = required(frame_id, "--frame-id")?;
+        let rate_hz = rate_hz
+            .parse::<f64>()
+            .ok()
+            .filter(|r| r.is_finite() && *r > 0.0)
+            .ok_or(format!(
+                "--rate-hz must be a positive number, got {rate_hz}"
+            ))?;
+        if camera_info.is_some() && camera_info_topic.is_none() {
+            return Err("--camera-info needs --camera-info-topic".into());
+        }
+        Ok(Args {
+            input: input.into(),
+            topic,
+            rate_hz,
+            frame_id,
+            camera_info: camera_info.map(PathBuf::from),
+            camera_info_topic,
+        })
     }
 }

@@ -16,3 +16,4 @@ rclrs = "0.8"
 ros-env = "0.3"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+yaml-rust2 = { version = "0.13", default-features = false }
