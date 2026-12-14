@@ -1,0 +1,34 @@
+# prompt_publisher
+
+通用的範例發布器：讀一份 TOML 設定，依名稱發布 `vision_interfaces/Prompt`。模組只認名稱，範例檔由這份設定指定（vision_system#26）。
+
+## 用法
+
+```text
+prompt_publisher --config <prompts.toml> [--ros-args ...]
+```
+
+`--config` 必填；`--ros-args` 之後交給 ROS。啟動後每個範例發布一則 `Prompt`，之後保持運作，收到 SIGINT 或 SIGTERM 時以 0 結束。設定或檔案有錯時不發布，印出錯誤並以非 0 結束。
+
+## 設定格式
+
+```toml
+[[prompt]]
+name = "mark_a"
+image = "mark_a.png"
+mask = "mark_a_mask.png"
+topic = "/prompts/mark_a"
+```
+
+- 每個 `[[prompt]]` 都要有 `name`、`image`、`mask`、`topic`；至少要有一個 `[[prompt]]`，`name` 不可重複。
+- `image`、`mask` 是 PNG 路徑；相對路徑以設定檔所在的資料夾為基準。
+- `image` 轉成 `rgb8`：RGBA 丟掉 alpha，灰階複製成三通道。
+- `mask` 轉成 `mono8`：取第一個通道，≥ 128 算 255，其他算 0；一位元的 mask 一樣轉成 0／255。
+- 影像或 mask 是 16 位元、檔案不存在、或兩者尺寸不一致時報錯，並點名檔案或範例名稱。
+- `stamp` 用發布當下 node 的時鐘；`image` 與 `mask` 的 `frame_id` 是空字串。
+
+QoS 是 reliable、transient local、keep last 1，發布器先啟動、晚加入的訂閱者也收得到。
+
+## 範例只放本機
+
+真實範例只放本機，連同設定檔都不要 commit；測試只用合成影像。
