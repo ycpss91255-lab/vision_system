@@ -121,3 +121,27 @@ fn a_mark_offset_violation_fails_without_reporting_unrequested_outputs() {
     }
     assert!(stderr.contains("1 violation"), "{stderr}");
 }
+
+#[test]
+fn an_output_error_exits_with_two_naming_the_option() {
+    let expected = expected_file("e2e_bin_bad_output", "[mark_offset]\nstatus = 0\n");
+    let out = Command::new(env!("CARGO_BIN_EXE_e2e_check"))
+        .args([
+            "--expected",
+            expected.to_str().unwrap(),
+            "--timeout-secs",
+            "1",
+            "--output",
+            "unknown_kind=/e2e_bin_bad_output/x",
+            "--pipeline",
+            "pipeline_a",
+            "--run-service",
+            "/e2e_bin_bad_output/run",
+        ])
+        .output()
+        .expect("run e2e_check");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+
+    assert_eq!(out.status.code(), Some(2), "stderr:\n{stderr}");
+    assert!(stderr.contains("--output"), "{stderr}");
+}
