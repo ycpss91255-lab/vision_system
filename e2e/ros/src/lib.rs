@@ -13,9 +13,48 @@ use rclrs::{Executor, IntoPrimitiveOptions, Node, Promise, QoSProfile, RclrsErro
 use ros_env::pipeline_scheduler_msgs::srv::{Run, Run_Request, Run_Response};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Topics(pub Vec<(OutputKind, String)>);
+pub struct Topics(Vec<(OutputKind, String)>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TopicsError {
+    Empty,
+    RepeatedOutput(OutputKind),
+    RepeatedTopic(String),
+}
+
+impl fmt::Display for TopicsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TopicsError::Empty => write!(f, "no output given"),
+            TopicsError::RepeatedOutput(kind) => write!(f, "{kind} given more than once"),
+            TopicsError::RepeatedTopic(topic) => write!(f, "topic {topic} given more than once"),
+        }
+    }
+}
+
+impl std::error::Error for TopicsError {}
 
 impl Topics {
+    pub fn new(outputs: Vec<(OutputKind, String)>) -> Result<Topics, TopicsError> {
+        if outputs.is_empty() {
+            return Err(TopicsError::Empty);
+        }
+        for (i, (kind, topic)) in outputs.iter().enumerate() {
+            let earlier = &outputs[..i];
+            if earlier.iter().any(|(k, _)| k == kind) {
+                return Err(TopicsError::RepeatedOutput(*kind));
+            }
+            if earlier.iter().any(|(_, t)| t == topic) {
+                return Err(TopicsError::RepeatedTopic(topic.clone()));
+            }
+        }
+        Ok(Topics(outputs))
+    }
+
+    pub fn outputs(&self) -> &[(OutputKind, String)] {
+        &self.0
+    }
+
     pub fn kinds(&self) -> Vec<OutputKind> {
         self.0.iter().map(|(k, _)| *k).collect()
     }
@@ -558,7 +597,7 @@ pub mod cli {
         Ok(Args {
             expected: expected.ok_or("missing --expected")?,
             timeout: timeout.ok_or("missing --timeout-secs")?,
-            topics: Topics(outputs),
+            topics: Topics::new(outputs).map_err(|e| format!("--output: {e}"))?,
             run: RunTarget {
                 service: required(service, "--run-service")?,
                 pipeline: required(pipeline, "--pipeline")?,
