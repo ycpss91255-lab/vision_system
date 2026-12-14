@@ -13,9 +13,6 @@ rclrs.workspace = true
 ros-env.workspace = true
 yaml-rust2.workspace = true
 
-[dev-dependencies]
-png.workspace = true
-
 [[bin]]
 name = "e2e_image_publisher"
 path = "src/main.rs"
