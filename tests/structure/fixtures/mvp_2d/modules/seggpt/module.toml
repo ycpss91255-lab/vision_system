@@ -1,5 +1,5 @@
 [module]
-name = "seggpt_ros"
+name = "seggpt"
 
 [[inputs]]
 port = "frame"
