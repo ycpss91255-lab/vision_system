@@ -33,6 +33,7 @@ pub enum ConfigError {
     Parse { message: String },
     Empty,
     DuplicateName { name: String },
+    InvalidTopic { name: String, topic: String },
     SizeMismatch { name: String },
 }
 
@@ -43,6 +44,9 @@ impl fmt::Display for ConfigError {
             ConfigError::Parse { message } => write!(f, "invalid config: {message}"),
             ConfigError::Empty => write!(f, "config has no [[prompt]] entry"),
             ConfigError::DuplicateName { name } => write!(f, "duplicate prompt name {name:?}"),
+            ConfigError::InvalidTopic { name, topic } => {
+                write!(f, "prompt {name:?}: invalid topic {topic:?}")
+            }
             ConfigError::SizeMismatch { name } => {
                 write!(f, "prompt {name:?}: image and mask sizes differ")
             }
@@ -72,8 +76,32 @@ pub fn parse_config(text: &str) -> Result<Vec<PromptSpec>, ConfigError> {
                 name: spec.name.clone(),
             });
         }
+        if !is_valid_topic(&spec.topic) {
+            return Err(ConfigError::InvalidTopic {
+                name: spec.name.clone(),
+                topic: spec.topic.clone(),
+            });
+        }
     }
     Ok(file.prompt)
+}
+
+fn is_valid_topic(topic: &str) -> bool {
+    let rest = match topic.strip_prefix('~') {
+        Some("") => return true,
+        Some(rest) => match rest.strip_prefix('/') {
+            Some(rest) => rest,
+            None => return false,
+        },
+        None => topic.strip_prefix('/').unwrap_or(topic),
+    };
+    rest.split('/').all(|token| {
+        token
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && token.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
 }
 
 struct Pixels {
