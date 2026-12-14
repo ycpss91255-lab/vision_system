@@ -3,7 +3,7 @@ FROM ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base@sha256:cd90cf81536daa27af
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 ARG VISION_INTERFACES_REF=v0.2.1
-ARG PIPELINE_SCHEDULER_REF=v0.1.1
+ARG PIPELINE_SCHEDULER_REF=v0.2.0-rc1
 
 ENV E2E_WS=/ws \
     CARGO_TARGET_DIR=/ws/target \
