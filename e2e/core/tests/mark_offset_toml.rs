@@ -202,3 +202,15 @@ fn marks_alone_without_status_is_valid() {
         mark_expected(None, vec![mc("mark_a", "dx", 0.01, 0.002)])
     );
 }
+
+#[test]
+fn a_mark_offset_that_is_not_a_table_is_an_error() {
+    let msg = parse_err("mark_offset = 1\n");
+    assert!(msg.contains("mark_offset"), "{msg}");
+}
+
+#[test]
+fn a_mark_that_is_not_a_table_is_an_error_naming_prompt() {
+    let msg = parse_err("[mark_offset.marks]\nmark_a = 1\n");
+    assert!(msg.contains("mark_a"), "{msg}");
+}
