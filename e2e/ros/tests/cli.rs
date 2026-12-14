@@ -205,3 +205,10 @@ fn an_output_with_an_empty_topic_is_an_error_naming_the_option() {
         .expect_err("topic must not be empty");
     assert!(err.contains("--output"), "{err}");
 }
+
+#[test]
+fn an_output_with_an_empty_name_is_an_error_naming_the_option() {
+    let err =
+        cli::parse(with_outputs(&["mark_offset=/t/d", "=/t"])).expect_err("name must not be empty");
+    assert!(err.contains("--output"), "{err}");
+}
