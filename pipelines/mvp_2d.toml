@@ -1,7 +1,7 @@
 [pipeline]
 name = "mvp_2d"
 mode = "on_request"
-timeout_ms = 5000
+timeout_ms = 30000
 
 [[step]]
 name = "frame_source"
