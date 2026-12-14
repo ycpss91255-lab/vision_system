@@ -27,7 +27,7 @@ to = "frame_source.color"
 
 [[input]]
 name = "camera_depth"
-topic = "/camera/depth/image_raw"
+topic = "/camera/aligned_depth_to_color/image_raw"
 type = "sensor_msgs/msg/Image"
 to = "frame_source.depth"
 
