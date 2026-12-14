@@ -28,22 +28,20 @@ pub struct LoadedPrompt {
 
 #[derive(Debug)]
 pub enum ConfigError {
-    Read { path: PathBuf, message: String },
+    File { path: PathBuf, message: String },
     Parse { message: String },
     Empty,
     DuplicateName { name: String },
-    Png { path: PathBuf, message: String },
     SizeMismatch { name: String },
 }
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ConfigError::Read { path, message } => write!(f, "{}: {message}", path.display()),
+            ConfigError::File { path, message } => write!(f, "{}: {message}", path.display()),
             ConfigError::Parse { message } => write!(f, "invalid config: {message}"),
             ConfigError::Empty => write!(f, "config has no [[prompt]] entry"),
             ConfigError::DuplicateName { name } => write!(f, "duplicate prompt name {name:?}"),
-            ConfigError::Png { path, message } => write!(f, "{}: {message}", path.display()),
             ConfigError::SizeMismatch { name } => {
                 write!(f, "prompt {name:?}: image and mask sizes differ")
             }
@@ -85,27 +83,27 @@ struct Pixels {
 }
 
 fn decode(path: &Path) -> Result<Pixels, ConfigError> {
-    let png_error = |message: String| ConfigError::Png {
+    let file_error = |message: String| ConfigError::File {
         path: path.to_path_buf(),
         message,
     };
-    let file = File::open(path).map_err(|e| png_error(e.to_string()))?;
+    let file = File::open(path).map_err(|e| file_error(e.to_string()))?;
     let mut decoder = png::Decoder::new(BufReader::new(file));
     decoder.set_transformations(png::Transformations::EXPAND);
-    let mut reader = decoder.read_info().map_err(|e| png_error(e.to_string()))?;
+    let mut reader = decoder.read_info().map_err(|e| file_error(e.to_string()))?;
     let (color, depth) = reader.output_color_type();
     if depth != png::BitDepth::Eight {
-        return Err(png_error(format!(
+        return Err(file_error(format!(
             "unsupported bit depth {depth:?}, expected 8"
         )));
     }
     let size = reader
         .output_buffer_size()
-        .ok_or_else(|| png_error("image too large".into()))?;
+        .ok_or_else(|| file_error("image too large".into()))?;
     let mut data = vec![0; size];
     let info = reader
         .next_frame(&mut data)
-        .map_err(|e| png_error(e.to_string()))?;
+        .map_err(|e| file_error(e.to_string()))?;
     data.truncate(info.buffer_size());
     Ok(Pixels {
         width: info.width,
@@ -168,7 +166,7 @@ fn load_prompt(spec: PromptSpec, base: &Path) -> Result<LoadedPrompt, ConfigErro
 }
 
 pub fn load(config: &Path) -> Result<Vec<LoadedPrompt>, ConfigError> {
-    let text = std::fs::read_to_string(config).map_err(|e| ConfigError::Read {
+    let text = std::fs::read_to_string(config).map_err(|e| ConfigError::File {
         path: config.to_path_buf(),
         message: e.to_string(),
     })?;
