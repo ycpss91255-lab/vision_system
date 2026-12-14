@@ -3,19 +3,14 @@ use std::process::ExitCode;
 use prompt_publisher::rclrs::{Context, CreateBasicExecutor};
 use prompt_publisher::{cli, load, publish_all};
 
-fn termination_signals() -> libc::sigset_t {
+fn block_termination_signals() -> libc::sigset_t {
     unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
         libc::sigemptyset(&mut set);
         libc::sigaddset(&mut set, libc::SIGINT);
         libc::sigaddset(&mut set, libc::SIGTERM);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
         set
-    }
-}
-
-fn block(set: &libc::sigset_t) {
-    unsafe {
-        libc::pthread_sigmask(libc::SIG_BLOCK, set, std::ptr::null_mut());
     }
 }
 
@@ -42,8 +37,7 @@ fn main() -> ExitCode {
         }
     };
 
-    let signals = termination_signals();
-    block(&signals);
+    let signals = block_termination_signals();
 
     let published = Context::default_from_env().and_then(|context| {
         let executor = context.create_basic_executor();
