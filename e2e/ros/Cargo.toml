@@ -1,6 +1,6 @@
 [package]
 name = "e2e_check"
-description = "e2e checker ROS side: collects the four outputs of one request (rclrs)."
+description = "e2e checker ROS side: collects the outputs given on the command line for one request (rclrs)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
@@ -6,33 +7,56 @@ use std::time::{Duration, Instant};
 pub use e2e_core;
 pub use rclrs;
 
-use e2e_core::{Collected, Output, OutputKind};
-use rclrs::{
-    Executor, IntoPrimitiveOptions, Node, Promise, QoSProfile, RclrsError, SpinOptions,
-    Subscription,
-};
+use e2e_core::{Collected, OutputKind};
+use rclrs::rosidl_runtime_rs::Message;
+use rclrs::{Executor, IntoPrimitiveOptions, Node, Promise, QoSProfile, RclrsError, SpinOptions};
 use ros_env::pipeline_scheduler_msgs::srv::{Run, Run_Request, Run_Response};
-use ros_env::vision_interfaces::msg::{
-    MaskComparisonArray, ObjectGeometryArray, ObjectPoseArray, PoseComparisonArray,
-};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Topics {
-    pub mask_comparison: String,
-    pub object_geometry: String,
-    pub object_pose: String,
-    pub pose_comparison: String,
+pub struct Topics(Vec<(OutputKind, String)>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TopicsError {
+    Empty,
+    RepeatedOutput(OutputKind),
+    RepeatedTopic(String),
 }
 
-impl Topics {
-    pub fn get(&self, kind: OutputKind) -> &str {
-        match kind {
-            OutputKind::MaskComparison => &self.mask_comparison,
-            OutputKind::ObjectGeometry => &self.object_geometry,
-            OutputKind::ObjectPose => &self.object_pose,
-            OutputKind::PoseComparison => &self.pose_comparison,
-            OutputKind::MarkOffset => unimplemented!(),
+impl fmt::Display for TopicsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TopicsError::Empty => write!(f, "no output given"),
+            TopicsError::RepeatedOutput(kind) => write!(f, "{kind} given more than once"),
+            TopicsError::RepeatedTopic(topic) => write!(f, "topic {topic} given more than once"),
         }
+    }
+}
+
+impl std::error::Error for TopicsError {}
+
+impl Topics {
+    pub fn new(outputs: Vec<(OutputKind, String)>) -> Result<Topics, TopicsError> {
+        if outputs.is_empty() {
+            return Err(TopicsError::Empty);
+        }
+        for (i, (kind, topic)) in outputs.iter().enumerate() {
+            let earlier = &outputs[..i];
+            if earlier.iter().any(|(k, _)| k == kind) {
+                return Err(TopicsError::RepeatedOutput(*kind));
+            }
+            if earlier.iter().any(|(_, t)| t == topic) {
+                return Err(TopicsError::RepeatedTopic(topic.clone()));
+            }
+        }
+        Ok(Topics(outputs))
+    }
+
+    pub fn outputs(&self) -> &[(OutputKind, String)] {
+        &self.0
+    }
+
+    pub fn kinds(&self) -> Vec<OutputKind> {
+        self.0.iter().map(|(k, _)| *k).collect()
     }
 }
 
@@ -106,13 +130,6 @@ pub struct RunTarget {
     pub pipeline: String,
 }
 
-const RUN_OUTPUTS: [&str; 4] = [
-    "mask_comparison",
-    "object_geometry",
-    "object_pose",
-    "pose_comparison",
-];
-
 pub fn run_and_collect(
     executor: &mut Executor,
     node: &Node,
@@ -126,10 +143,9 @@ pub fn run_and_collect(
 
     loop {
         let mut unmatched = Vec::new();
-        for kind in OutputKind::ALL {
-            let topic = topics.get(kind);
+        for (kind, topic) in &topics.0 {
             if node.count_publishers(topic).map_err(RunError::Ros)? == 0 {
-                unmatched.push((kind, topic.to_string()));
+                unmatched.push((*kind, topic.clone()));
             }
         }
         if unmatched.is_empty() {
@@ -154,7 +170,11 @@ pub fn run_and_collect(
 
     let request = Run_Request {
         pipeline: target.pipeline.clone(),
-        outputs: RUN_OUTPUTS.iter().map(|o| o.to_string()).collect(),
+        outputs: topics
+            .kinds()
+            .iter()
+            .map(|k| k.name().to_string())
+            .collect(),
         deadline_ms: 0,
         params: Vec::new(),
     };
@@ -213,51 +233,44 @@ impl Requests {
 
 type Pending = Arc<Mutex<Requests>>;
 
-fn received(collected: &Collected) -> usize {
-    [
-        collected.mask_comparison.is_some(),
-        collected.object_geometry.is_some(),
-        collected.object_pose.is_some(),
-        collected.pose_comparison.is_some(),
-    ]
-    .into_iter()
-    .filter(|r| *r)
-    .count()
+fn present(collected: &Collected, kind: OutputKind) -> bool {
+    match kind {
+        OutputKind::MaskComparison => collected.mask_comparison.is_some(),
+        OutputKind::ObjectGeometry => collected.object_geometry.is_some(),
+        OutputKind::ObjectPose => collected.object_pose.is_some(),
+        OutputKind::PoseComparison => collected.pose_comparison.is_some(),
+        OutputKind::MarkOffset => collected.mark_offset.is_some(),
+    }
 }
 
 fn missing(collected: &Collected, topics: &Topics) -> Vec<(OutputKind, String)> {
-    let present = [
-        collected.mask_comparison.is_some(),
-        collected.object_geometry.is_some(),
-        collected.object_pose.is_some(),
-        collected.pose_comparison.is_some(),
-    ];
-    OutputKind::ALL
-        .into_iter()
-        .zip(present)
-        .filter(|(_, p)| !p)
-        .map(|(k, _)| (k, topics.get(k).to_string()))
+    topics
+        .0
+        .iter()
+        .filter(|(k, _)| !present(collected, *k))
+        .cloned()
         .collect()
 }
 
 fn store<T>(
     pending: &Pending,
-    output: Output<T>,
-    slot: impl FnOnce(&mut Collected) -> &mut Option<Output<T>>,
+    request_id: String,
+    value: T,
+    slot: impl FnOnce(&mut Collected) -> &mut Option<T>,
 ) {
     let mut pending = pending.lock().unwrap();
     if pending
         .target
         .as_ref()
-        .is_some_and(|target| *target != output.request_id)
+        .is_some_and(|target| *target != request_id)
     {
         return;
     }
     let collected = pending
         .by_id
-        .entry(output.request_id.clone())
-        .or_insert_with(|| empty_collected(&output.request_id));
-    slot(collected).get_or_insert(output);
+        .entry(request_id)
+        .or_insert_with_key(|id| empty_collected(id));
+    slot(collected).get_or_insert(value);
 }
 
 const SPIN_SLICE: Duration = Duration::from_millis(50);
@@ -280,47 +293,75 @@ fn new_pending(target: Option<&str>) -> Pending {
     }))
 }
 
-type Subscriptions = (
-    Subscription<MaskComparisonArray>,
-    Subscription<ObjectGeometryArray>,
-    Subscription<ObjectPoseArray>,
-    Subscription<PoseComparisonArray>,
-);
+fn subscription<M: Message, T: Send + 'static>(
+    node: &Node,
+    topic: &str,
+    pending: &Pending,
+    convert: fn(&M) -> T,
+    request_id: fn(&T) -> &str,
+    slot: fn(&mut Collected) -> &mut Option<T>,
+) -> Result<Box<dyn Any>, RclrsError> {
+    let pending = pending.clone();
+    Ok(Box::new(node.create_subscription(
+        topic.qos(qos()),
+        move |msg: M| {
+            let value = convert(&msg);
+            store(&pending, request_id(&value).to_string(), value, slot)
+        },
+    )?))
+}
 
-fn subscribe(node: &Node, topics: &Topics, pending: &Pending) -> Result<Subscriptions, RclrsError> {
-    let p = pending.clone();
-    let mask = node.create_subscription(
-        topics.mask_comparison.as_str().qos(qos()),
-        move |msg: MaskComparisonArray| {
-            store(&p, convert::mask_comparison(&msg), |c| {
-                &mut c.mask_comparison
-            })
-        },
-    )?;
-    let p = pending.clone();
-    let geometry = node.create_subscription(
-        topics.object_geometry.as_str().qos(qos()),
-        move |msg: ObjectGeometryArray| {
-            store(&p, convert::object_geometry(&msg), |c| {
-                &mut c.object_geometry
-            })
-        },
-    )?;
-    let p = pending.clone();
-    let pose = node.create_subscription(
-        topics.object_pose.as_str().qos(qos()),
-        move |msg: ObjectPoseArray| store(&p, convert::object_pose(&msg), |c| &mut c.object_pose),
-    )?;
-    let p = pending.clone();
-    let pose_cmp = node.create_subscription(
-        topics.pose_comparison.as_str().qos(qos()),
-        move |msg: PoseComparisonArray| {
-            store(&p, convert::pose_comparison(&msg), |c| {
-                &mut c.pose_comparison
-            })
-        },
-    )?;
-    Ok((mask, geometry, pose, pose_cmp))
+fn subscribe(
+    node: &Node,
+    topics: &Topics,
+    pending: &Pending,
+) -> Result<Vec<Box<dyn Any>>, RclrsError> {
+    topics
+        .0
+        .iter()
+        .map(|(kind, topic)| match kind {
+            OutputKind::MaskComparison => subscription(
+                node,
+                topic,
+                pending,
+                convert::mask_comparison,
+                |o| &o.request_id,
+                |c| &mut c.mask_comparison,
+            ),
+            OutputKind::ObjectGeometry => subscription(
+                node,
+                topic,
+                pending,
+                convert::object_geometry,
+                |o| &o.request_id,
+                |c| &mut c.object_geometry,
+            ),
+            OutputKind::ObjectPose => subscription(
+                node,
+                topic,
+                pending,
+                convert::object_pose,
+                |o| &o.request_id,
+                |c| &mut c.object_pose,
+            ),
+            OutputKind::PoseComparison => subscription(
+                node,
+                topic,
+                pending,
+                convert::pose_comparison,
+                |o| &o.request_id,
+                |c| &mut c.pose_comparison,
+            ),
+            OutputKind::MarkOffset => subscription(
+                node,
+                topic,
+                pending,
+                convert::mark_offset,
+                |m| &m.request_id,
+                |c| &mut c.mark_offset,
+            ),
+        })
+        .collect()
 }
 
 fn spin_slice(executor: &mut Executor, deadline: Instant) -> Result<bool, RclrsError> {
@@ -346,7 +387,7 @@ fn wait(
     loop {
         {
             let collected = pending.lock().unwrap().target();
-            if received(&collected) == OutputKind::ALL.len() {
+            if missing(&collected, topics).is_empty() {
                 return Ok(collected);
             }
         }
@@ -377,12 +418,34 @@ pub fn collect(
 
 pub mod convert {
     use e2e_core::{
-        MaskComparisonSummary, ObjectGeometrySummary, ObjectPoseSummary, Output,
-        PoseComparisonSummary,
+        MarkOffsetSummary, MarkSummary, MaskComparisonSummary, ObjectGeometrySummary,
+        ObjectPoseSummary, Output, PoseComparisonSummary,
     };
     use ros_env::vision_interfaces::msg::{
-        MaskComparisonArray, ObjectGeometryArray, ObjectPoseArray, PoseComparisonArray,
+        MarkOffsetResult, MaskComparisonArray, ObjectGeometryArray, ObjectPoseArray,
+        PoseComparisonArray,
     };
+
+    pub fn mark_offset(msg: &MarkOffsetResult) -> MarkOffsetSummary {
+        MarkOffsetSummary {
+            request_id: msg.header.request_id.clone(),
+            status: msg.status,
+            reason: msg.reason.clone(),
+            marks: msg
+                .marks
+                .iter()
+                .map(|m| MarkSummary {
+                    prompt_name: m.prompt_name.clone(),
+                    dx: m.dx,
+                    dy: m.dy,
+                    dz: m.dz,
+                    scale_m_per_px: m.scale_m_per_px,
+                    feature_row_px: m.feature_row_px,
+                    feature_col_px: m.feature_col_px,
+                })
+                .collect(),
+        }
+    }
 
     pub fn mask_comparison(msg: &MaskComparisonArray) -> Output<MaskComparisonSummary> {
         Output {
@@ -461,6 +524,8 @@ pub mod cli {
     use std::path::PathBuf;
     use std::time::Duration;
 
+    use e2e_core::OutputKind;
+
     use crate::{RunTarget, Topics};
 
     #[derive(Debug, Clone, PartialEq)]
@@ -471,18 +536,24 @@ pub mod cli {
         pub run: RunTarget,
     }
 
+    fn output(value: &str) -> Result<(OutputKind, String), String> {
+        let (name, topic) = value
+            .split_once('=')
+            .ok_or_else(|| format!("--output: expected <name>=<topic>, got {value:?}"))?;
+        let kind = OutputKind::from_name(name)
+            .ok_or_else(|| format!("--output: unknown output name {name:?}"))?;
+        if topic.is_empty() {
+            return Err(format!("--output: empty topic for {name}"));
+        }
+        Ok((kind, topic.to_string()))
+    }
+
     pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
         let mut expected = None;
         let mut timeout = None;
-        let mut topic = [None, None, None, None];
+        let mut outputs = Vec::new();
         let mut pipeline = None;
         let mut service = None;
-        const TOPIC_OPTIONS: [&str; 4] = [
-            "--mask-comparison-topic",
-            "--object-geometry-topic",
-            "--object-pose-topic",
-            "--pose-comparison-topic",
-        ];
 
         let mut args = args.into_iter();
         while let Some(option) = args.next() {
@@ -496,30 +567,22 @@ pub mod cli {
                 "--expected" => expected = Some(PathBuf::from(value)),
                 "--pipeline" => pipeline = Some(value),
                 "--run-service" => service = Some(value),
+                "--output" => outputs.push(output(&value)?),
                 "--timeout-secs" => {
                     let secs: u64 = value.parse().map_err(|_| {
                         format!("--timeout-secs: not a number of seconds: {value:?}")
                     })?;
                     timeout = Some(Duration::from_secs(secs));
                 }
-                other => match TOPIC_OPTIONS.iter().position(|o| *o == other) {
-                    Some(i) => topic[i] = Some(value),
-                    None => return Err(format!("unknown option {other}")),
-                },
+                other => return Err(format!("unknown option {other}")),
             }
         }
 
-        let [mask_comparison, object_geometry, object_pose, pose_comparison] = topic;
         let required = |v: Option<String>, name: &str| v.ok_or_else(|| format!("missing {name}"));
         Ok(Args {
             expected: expected.ok_or("missing --expected")?,
             timeout: timeout.ok_or("missing --timeout-secs")?,
-            topics: Topics {
-                mask_comparison: required(mask_comparison, TOPIC_OPTIONS[0])?,
-                object_geometry: required(object_geometry, TOPIC_OPTIONS[1])?,
-                object_pose: required(object_pose, TOPIC_OPTIONS[2])?,
-                pose_comparison: required(pose_comparison, TOPIC_OPTIONS[3])?,
-            },
+            topics: Topics::new(outputs).map_err(|e| format!("--output: {e}"))?,
             run: RunTarget {
                 service: required(service, "--run-service")?,
                 pipeline: required(pipeline, "--pipeline")?,

@@ -5,7 +5,10 @@ use e2e_core::*;
 
 #[test]
 fn all_four_outputs_with_the_same_request_id_pass() {
-    assert_eq!(check(&collected_ok(), &expected()), vec![]);
+    assert_eq!(
+        check_requested(&collected_ok(), &expected(), FOUR_LINE_OUTPUTS),
+        vec![]
+    );
 }
 
 #[test]
@@ -13,7 +16,7 @@ fn one_output_with_another_request_id_is_named() {
     let mut c = collected_ok();
     c.object_pose = out("r0", vec![pose()]);
     assert_eq!(
-        check(&c, &expected()),
+        check_requested(&c, &expected(), FOUR_LINE_OUTPUTS),
         vec![Violation::RequestIdMismatch {
             output: OutputKind::ObjectPose,
             expected: "r1".into(),
@@ -27,7 +30,7 @@ fn a_missing_output_is_a_violation() {
     let mut c = collected_ok();
     c.object_geometry = None;
     assert_eq!(
-        check(&c, &expected()),
+        check_requested(&c, &expected(), FOUR_LINE_OUTPUTS),
         vec![Violation::Missing {
             output: OutputKind::ObjectGeometry
         }]
@@ -39,7 +42,7 @@ fn a_missing_output_is_reported_even_without_checks_for_it() {
     let mut c = collected_ok();
     c.pose_comparison = None;
     assert_eq!(
-        check(&c, &Expected::default()),
+        check_requested(&c, &Expected::default(), FOUR_LINE_OUTPUTS),
         vec![Violation::Missing {
             output: OutputKind::PoseComparison
         }]
@@ -51,7 +54,7 @@ fn centroid_distance_outside_tolerance_names_field_actual_expected_tol() {
     let mut c = collected_ok();
     c.mask_comparison = out("r1", vec![mask(14.0, 340)]);
     assert_eq!(
-        check(&c, &expected()),
+        check_requested(&c, &expected(), FOUR_LINE_OUTPUTS),
         vec![Violation::OutOfTolerance {
             output: OutputKind::MaskComparison,
             index: 0,
@@ -68,7 +71,7 @@ fn non_overlap_pixels_outside_tolerance_is_a_violation() {
     let mut c = collected_ok();
     c.mask_comparison = out("r1", vec![mask(12.0, 351)]);
     assert_eq!(
-        check(&c, &expected()),
+        check_requested(&c, &expected(), FOUR_LINE_OUTPUTS),
         vec![Violation::OutOfTolerance {
             output: OutputKind::MaskComparison,
             index: 0,
@@ -85,7 +88,7 @@ fn pose_comparison_distance_outside_tolerance_is_a_violation() {
     let mut c = collected_ok();
     c.pose_comparison = out("r1", vec![pose_cmp(0.06)]);
     assert_eq!(
-        check(&c, &expected()),
+        check_requested(&c, &expected(), FOUR_LINE_OUTPUTS),
         vec![Violation::OutOfTolerance {
             output: OutputKind::PoseComparison,
             index: 0,
@@ -101,7 +104,7 @@ fn pose_comparison_distance_outside_tolerance_is_a_violation() {
 fn values_on_the_tolerance_boundary_pass() {
     let mut c = collected_ok();
     c.mask_comparison = out("r1", vec![mask(13.0, 330)]);
-    assert_eq!(check(&c, &expected()), vec![]);
+    assert_eq!(check_requested(&c, &expected(), FOUR_LINE_OUTPUTS), vec![]);
 }
 
 #[test]
@@ -109,7 +112,7 @@ fn every_element_of_the_array_is_checked() {
     let mut c = collected_ok();
     c.mask_comparison = out("r1", vec![mask(12.0, 340), mask(12.5, 900)]);
     assert_eq!(
-        check(&c, &expected()),
+        check_requested(&c, &expected(), FOUR_LINE_OUTPUTS),
         vec![Violation::OutOfTolerance {
             output: OutputKind::MaskComparison,
             index: 1,
@@ -126,7 +129,7 @@ fn nan_is_a_violation() {
     let mut c = collected_ok();
     c.mask_comparison = out("r1", vec![mask(f64::NAN, 340)]);
     assert_eq!(
-        check(&c, &expected()),
+        check_requested(&c, &expected(), FOUR_LINE_OUTPUTS),
         vec![Violation::NotANumber {
             output: OutputKind::MaskComparison,
             index: 0,
@@ -140,7 +143,7 @@ fn an_empty_array_with_checks_is_a_violation() {
     let mut c = collected_ok();
     c.pose_comparison = out("r1", vec![]);
     assert_eq!(
-        check(&c, &expected()),
+        check_requested(&c, &expected(), FOUR_LINE_OUTPUTS),
         vec![Violation::Empty {
             output: OutputKind::PoseComparison
         }]
@@ -170,20 +173,6 @@ fn out_of_tolerance_message_names_output_field_and_numbers() {
 }
 
 #[test]
-fn output_kind_names_are_the_expected_toml_sections() {
-    let names: Vec<_> = OutputKind::ALL.iter().map(|k| k.name()).collect();
-    assert_eq!(
-        names,
-        [
-            "mask_comparison",
-            "object_geometry",
-            "object_pose",
-            "pose_comparison"
-        ]
-    );
-}
-
-#[test]
 fn an_empty_request_id_is_a_violation() {
     let c = Collected {
         request_id: String::new(),
@@ -193,7 +182,10 @@ fn an_empty_request_id_is_a_violation() {
         pose_comparison: out("", vec![pose_cmp(0.05)]),
         mark_offset: None,
     };
-    assert_eq!(check(&c, &expected()), vec![Violation::EmptyRequestId]);
+    assert_eq!(
+        check_requested(&c, &expected(), FOUR_LINE_OUTPUTS),
+        vec![Violation::EmptyRequestId]
+    );
 }
 
 #[test]

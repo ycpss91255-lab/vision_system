@@ -10,13 +10,6 @@ pub enum OutputKind {
 }
 
 impl OutputKind {
-    pub const ALL: [OutputKind; 4] = [
-        OutputKind::MaskComparison,
-        OutputKind::ObjectGeometry,
-        OutputKind::ObjectPose,
-        OutputKind::PoseComparison,
-    ];
-
     const EVERY: [OutputKind; 5] = [
         OutputKind::MaskComparison,
         OutputKind::ObjectGeometry,
@@ -66,8 +59,8 @@ impl OutputKind {
         }
     }
 
-    fn from_name(name: &str) -> Option<OutputKind> {
-        OutputKind::ALL.into_iter().find(|k| k.name() == name)
+    pub fn from_name(name: &str) -> Option<OutputKind> {
+        OutputKind::EVERY.into_iter().find(|k| k.name() == name)
     }
 }
 
@@ -486,10 +479,6 @@ impl fmt::Display for Violation {
             }
         }
     }
-}
-
-pub fn check(collected: &Collected, expected: &Expected) -> Vec<Violation> {
-    check_requested(collected, expected, &OutputKind::ALL)
 }
 
 pub fn check_requested(

@@ -1,6 +1,6 @@
 use std::process::ExitCode;
 
-use e2e_check::e2e_core::{check, Expected};
+use e2e_check::e2e_core::{check_requested, Expected};
 use e2e_check::rclrs::{Context, CreateBasicExecutor};
 use e2e_check::{cli, run_and_collect};
 
@@ -41,7 +41,7 @@ fn main() -> ExitCode {
         }
     };
 
-    let violations = check(&collected, &expected);
+    let violations = check_requested(&collected, &expected, &args.topics.kinds());
     if violations.is_empty() {
         println!("e2e_check: request {:?} passed", collected.request_id);
         return ExitCode::SUCCESS;
