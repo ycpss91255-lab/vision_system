@@ -24,14 +24,18 @@ pub fn pixels(seed: u8) -> Vec<u8> {
 
 pub fn write_png(path: &Path, seed: u8) -> Vec<u8> {
     let data = pixels(seed);
+    write_png_as(path, png::ColorType::Rgb, png::BitDepth::Eight, &data);
+    data
+}
+
+pub fn write_png_as(path: &Path, color: png::ColorType, depth: png::BitDepth, data: &[u8]) {
     let file = BufWriter::new(File::create(path).unwrap());
     let mut encoder = png::Encoder::new(file, WIDTH, HEIGHT);
-    encoder.set_color(png::ColorType::Rgb);
-    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_color(color);
+    encoder.set_depth(depth);
     let mut writer = encoder.write_header().unwrap();
-    writer.write_image_data(&data).unwrap();
+    writer.write_image_data(data).unwrap();
     writer.finish().unwrap();
-    data
 }
 
 pub const CAMERA_INFO_YAML: &str = "\
