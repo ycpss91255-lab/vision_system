@@ -217,6 +217,15 @@ pub fn qos() -> QoSProfile {
         .keep_last(5)
 }
 
+pub fn next_deadline(deadline: Instant, period: Duration, now: Instant) -> Instant {
+    let next = deadline + period;
+    if next > now {
+        next
+    } else {
+        now + period
+    }
+}
+
 pub fn run(node: &Node, args: &cli::Args, stop: &AtomicBool) -> Result<(), RunError> {
     let frames = load_frames(&args.input)?;
     let info = args
@@ -242,7 +251,7 @@ pub fn run(node: &Node, args: &cli::Args, stop: &AtomicBool) -> Result<(), RunEr
             thread::sleep((next - now).min(Duration::from_millis(10)));
             continue;
         }
-        next += period;
+        next = next_deadline(next, period, now);
         let header = Header {
             stamp: stamp(node),
             frame_id: args.frame_id.clone(),

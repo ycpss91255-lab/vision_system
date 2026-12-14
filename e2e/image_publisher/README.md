@@ -24,6 +24,7 @@ ros2 run e2e_image_publisher e2e_image_publisher \
 | `--camera-info-topic` | 給了 `--camera-info` 時必填 | `sensor_msgs/CameraInfo` 的 topic，stamp 和影像相同。 |
 
 - `header.stamp` 取 node 的時鐘。
+- 發布落後超過一個週期時，不連發補進度：漏掉的發布時機直接丟掉，從當下重新排下一期；下一次仍發布序列中的下一張影像。
 - QoS：best effort、volatile、keep last 5。
 - 8 位元 PNG：RGBA 丟掉 alpha，灰階複製成三通道；16 位元 PNG 會報錯並點名檔案。
 - 檔案不存在、不是 PNG、資料夾是空的，都會報錯並點名路徑。
