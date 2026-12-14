@@ -133,6 +133,17 @@ fn to_mono(p: &Pixels) -> Vec<u8> {
         .collect()
 }
 
+fn image_msg(p: &Pixels, encoding: &str, channels: u32, data: Vec<u8>) -> Image {
+    Image {
+        width: p.width,
+        height: p.height,
+        encoding: encoding.into(),
+        step: p.width * channels,
+        data,
+        ..Default::default()
+    }
+}
+
 fn load_prompt(spec: PromptSpec, base: &Path) -> Result<LoadedPrompt, ConfigError> {
     let image = decode(&base.join(&spec.image))?;
     let mask = decode(&base.join(&spec.mask))?;
@@ -141,22 +152,8 @@ fn load_prompt(spec: PromptSpec, base: &Path) -> Result<LoadedPrompt, ConfigErro
     }
     let prompt = Prompt {
         name: spec.name,
-        image: Image {
-            width: image.width,
-            height: image.height,
-            encoding: "rgb8".into(),
-            step: image.width * 3,
-            data: to_rgb(&image),
-            ..Default::default()
-        },
-        mask: Image {
-            width: mask.width,
-            height: mask.height,
-            encoding: "mono8".into(),
-            step: mask.width,
-            data: to_mono(&mask),
-            ..Default::default()
-        },
+        image: image_msg(&image, "rgb8", 3, to_rgb(&image)),
+        mask: image_msg(&mask, "mono8", 1, to_mono(&mask)),
         ..Default::default()
     };
     Ok(LoadedPrompt {
