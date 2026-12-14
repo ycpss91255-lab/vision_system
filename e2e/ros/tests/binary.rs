@@ -145,3 +145,26 @@ fn an_output_error_exits_with_two_naming_the_option() {
     assert_eq!(out.status.code(), Some(2), "stderr:\n{stderr}");
     assert!(stderr.contains("--output"), "{stderr}");
 }
+
+#[test]
+fn checking_an_output_that_was_not_specified_fails() {
+    let prefix = "e2e_bin_unrequested";
+    let _system = fake_system(prefix, "req-u");
+    let expected = expected_file(
+        prefix,
+        "[mark_offset]\nstatus = 0\n\n[object_pose]\nposition_x = { value = 0.1, tol = 0.01 }\n",
+    );
+
+    let out = run_binary(prefix, &expected);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "stdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    assert!(stdout.contains("object_pose"), "{stdout}");
+    assert!(stdout.contains("not requested"), "{stdout}");
+    assert!(stderr.contains("1 violation"), "{stderr}");
+}
