@@ -1,0 +1,18 @@
+[package]
+name = "e2e_image_publisher"
+description = "Replays local PNG files as sensor_msgs/Image, with optional CameraInfo (rclrs)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+png.workspace = true
+rclrs.workspace = true
+ros-env.workspace = true
+yaml-rust2.workspace = true
+
+[[bin]]
+name = "e2e_image_publisher"
+path = "src/main.rs"

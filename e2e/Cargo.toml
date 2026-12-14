@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "ros", "prompt_publisher"]
+members = ["core", "ros", "image_publisher", "prompt_publisher"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,9 +11,10 @@ publish = false
 
 [workspace.dependencies]
 e2e_core = { path = "core" }
-rclrs = "0.8"
-ros-env = "0.3"
 libc = "0.2"
 png = "0.17"
+rclrs = "0.8"
+ros-env = "0.3"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+yaml-rust2 = { version = "0.13", default-features = false }

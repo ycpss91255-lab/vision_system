@@ -159,6 +159,7 @@ impl Feeder {
                         OutputKind::PoseComparison => {
                             pose_cmp.publish(pose_cmp_array("r1", 0.05)).unwrap()
                         }
+                        OutputKind::MarkOffset => unreachable!(),
                     }
                 }
                 thread::sleep(Duration::from_millis(100));

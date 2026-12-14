@@ -31,6 +31,7 @@ impl Topics {
             OutputKind::ObjectGeometry => &self.object_geometry,
             OutputKind::ObjectPose => &self.object_pose,
             OutputKind::PoseComparison => &self.pose_comparison,
+            OutputKind::MarkOffset => unimplemented!(),
         }
     }
 }
@@ -268,6 +269,7 @@ fn empty_collected(request_id: &str) -> Collected {
         object_geometry: None,
         object_pose: None,
         pose_comparison: None,
+        mark_offset: None,
     }
 }
 

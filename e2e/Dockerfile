@@ -27,10 +27,12 @@ RUN git clone --branch "${PIPELINE_SCHEDULER_REF}" --depth 1 \
 COPY Cargo.toml Cargo.lock src/e2e/
 COPY core/Cargo.toml src/e2e/core/
 COPY ros/Cargo.toml ros/package.xml src/e2e/ros/
+COPY image_publisher/Cargo.toml image_publisher/package.xml src/e2e/image_publisher/
 COPY prompt_publisher/Cargo.toml prompt_publisher/package.xml src/e2e/prompt_publisher/
-RUN mkdir -p src/e2e/core/src src/e2e/ros/src src/e2e/prompt_publisher/src \
- && touch src/e2e/core/src/lib.rs src/e2e/ros/src/lib.rs src/e2e/prompt_publisher/src/lib.rs \
+RUN mkdir -p src/e2e/core/src src/e2e/ros/src src/e2e/image_publisher/src src/e2e/prompt_publisher/src \
+ && touch src/e2e/core/src/lib.rs src/e2e/ros/src/lib.rs src/e2e/image_publisher/src/lib.rs src/e2e/prompt_publisher/src/lib.rs \
  && echo 'fn main() {}' > src/e2e/ros/src/main.rs \
+ && echo 'fn main() {}' > src/e2e/image_publisher/src/main.rs \
  && echo 'fn main() {}' > src/e2e/prompt_publisher/src/main.rs \
  && source /opt/ros/humble/setup.bash \
  && source /ws/install/setup.bash \

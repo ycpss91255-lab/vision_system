@@ -15,8 +15,8 @@ source "${ws}/install/setup.bash"
 set -u
 
 cd "${ws}"
-echo "== colcon build e2e_check prompt_publisher"
-colcon build --base-paths src --packages-select e2e_check prompt_publisher --event-handlers console_direct+
+echo "== colcon build e2e_check e2e_image_publisher prompt_publisher"
+colcon build --base-paths src --packages-select e2e_check e2e_image_publisher prompt_publisher --event-handlers console_direct+
 
-echo "== cargo test (e2e_core, e2e_check, prompt_publisher)"
+echo "== cargo test (e2e_core, e2e_check, e2e_image_publisher, prompt_publisher)"
 cargo test --workspace --locked --no-fail-fast --manifest-path "${ws}/src/e2e/Cargo.toml"
