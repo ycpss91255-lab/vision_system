@@ -361,3 +361,25 @@ fn image_and_mask_frame_ids_are_empty() {
     assert_eq!(loaded[0].prompt.image.header.frame_id, "");
     assert_eq!(loaded[0].prompt.mask.header.frame_id, "");
 }
+
+#[test]
+fn a_sixteen_bit_mask_is_an_error_naming_the_file() {
+    let dir = scratch("sixteen_bit_mask");
+    let f = fixture(&dir, "mark_a", "/prompts/mark_a", 2, 1, 1);
+    let mask = dir.join("grey16_mask.png");
+    write_png(
+        &mask,
+        2,
+        1,
+        png::ColorType::Grayscale,
+        png::BitDepth::Sixteen,
+        &[0u8, 0, 255, 255],
+    );
+    let config = single(&dir, &f, &f.image, &mask);
+
+    let err = load(&config).expect_err("16-bit mask is rejected");
+    assert!(
+        err.to_string().contains(&mask.display().to_string()),
+        "{err}"
+    );
+}
