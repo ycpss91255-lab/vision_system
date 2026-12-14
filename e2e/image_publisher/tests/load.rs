@@ -264,3 +264,23 @@ fn low_bit_depth_grayscale_png_is_scaled_to_rgb8() {
         assert_eq!(frames[0].data, expected, "{bits}-bit");
     }
 }
+
+#[test]
+fn subfolder_in_folder_is_named() {
+    let dir = scratch("folder_subfolder");
+    write_png(&dir.join("frame_a.png"), 1);
+    let sub = dir.join("frame_b");
+    fs::create_dir(&sub).unwrap();
+    let err = load_frames(&dir).unwrap_err();
+    assert!(matches!(&err, LoadError::NotPng(p) if *p == sub), "{err:?}");
+    assert!(err.to_string().contains(&*sub.to_string_lossy()), "{err}");
+}
+
+#[test]
+fn folder_with_only_subfolder_names_it() {
+    let dir = scratch("folder_only_subfolder");
+    let sub = dir.join("nested");
+    fs::create_dir(&sub).unwrap();
+    let err = load_frames(&dir).unwrap_err();
+    assert!(matches!(&err, LoadError::NotPng(p) if *p == sub), "{err:?}");
+}
