@@ -19,7 +19,7 @@ COMPOSITION = frozenset({
 })
 
 KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]*_TAG$")
-SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+DEV_TAG_RE = re.compile(r"^(0\.0\.0|v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?)$")
 SEMVER_ANYWHERE_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
 
