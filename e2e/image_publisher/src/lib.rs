@@ -43,6 +43,7 @@ pub enum LoadError {
     NotPng(PathBuf),
     EmptyDir(PathBuf),
     InvalidCameraInfo { path: PathBuf, reason: String },
+    Io { path: PathBuf, source: io::Error },
 }
 
 impl fmt::Display for LoadError {
@@ -54,6 +55,7 @@ impl fmt::Display for LoadError {
             LoadError::InvalidCameraInfo { path, reason } => {
                 write!(f, "{}: invalid camera_info: {reason}", path.display())
             }
+            LoadError::Io { path, source } => write!(f, "{}: {source}", path.display()),
         }
     }
 }
@@ -89,12 +91,23 @@ impl From<RclrsError> for RunError {
     }
 }
 
+fn io_error(path: &Path, source: io::Error) -> LoadError {
+    match source.kind() {
+        io::ErrorKind::NotFound => LoadError::NotFound(path.to_path_buf()),
+        _ => LoadError::Io {
+            path: path.to_path_buf(),
+            source,
+        },
+    }
+}
+
 pub fn load_frames(path: &Path) -> Result<Vec<Frame>, LoadError> {
-    if path.is_dir() {
-        let mut files: Vec<PathBuf> = fs::read_dir(path)
-            .map_err(|_| LoadError::NotFound(path.to_path_buf()))?
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .collect();
+    let meta = fs::metadata(path).map_err(|e| io_error(path, e))?;
+    if meta.is_dir() {
+        let mut files = fs::read_dir(path)
+            .map_err(|e| io_error(path, e))?
+            .map(|e| e.map(|e| e.path()).map_err(|e| io_error(path, e)))
+            .collect::<Result<Vec<PathBuf>, LoadError>>()?;
         if files.is_empty() {
             return Err(LoadError::EmptyDir(path.to_path_buf()));
         }
@@ -109,7 +122,7 @@ pub fn load_frames(path: &Path) -> Result<Vec<Frame>, LoadError> {
                 }
             })
             .collect()
-    } else if path.is_file() {
+    } else if meta.is_file() {
         Ok(vec![load_png(path)?])
     } else {
         Err(LoadError::NotFound(path.to_path_buf()))
@@ -118,10 +131,7 @@ pub fn load_frames(path: &Path) -> Result<Vec<Frame>, LoadError> {
 
 fn load_png(path: &Path) -> Result<Frame, LoadError> {
     let not_png = || LoadError::NotPng(path.to_path_buf());
-    let file = File::open(path).map_err(|e| match e.kind() {
-        io::ErrorKind::NotFound => LoadError::NotFound(path.to_path_buf()),
-        _ => not_png(),
-    })?;
+    let file = File::open(path).map_err(|e| io_error(path, e))?;
     let mut decoder = png::Decoder::new(BufReader::new(file));
     decoder.set_transformations(png::Transformations::EXPAND);
     let mut reader = decoder.read_info().map_err(|_| not_png())?;
@@ -150,17 +160,13 @@ fn load_png(path: &Path) -> Result<Frame, LoadError> {
 }
 
 pub fn load_camera_info(path: &Path) -> Result<CameraInfo, LoadError> {
-    let text = fs::read_to_string(path).map_err(|e| match e.kind() {
-        io::ErrorKind::NotFound => LoadError::NotFound(path.to_path_buf()),
-        _ => LoadError::InvalidCameraInfo {
-            path: path.to_path_buf(),
-            reason: e.to_string(),
-        },
-    })?;
-    parse_camera_info(&text).map_err(|reason| LoadError::InvalidCameraInfo {
+    let bytes = fs::read(path).map_err(|e| io_error(path, e))?;
+    let invalid = |reason: String| LoadError::InvalidCameraInfo {
         path: path.to_path_buf(),
         reason,
-    })
+    };
+    let text = String::from_utf8(bytes).map_err(|e| invalid(e.to_string()))?;
+    parse_camera_info(&text).map_err(invalid)
 }
 
 fn parse_camera_info(text: &str) -> Result<CameraInfo, String> {

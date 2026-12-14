@@ -27,6 +27,7 @@ ros2 run e2e_image_publisher e2e_image_publisher \
 - QoS：best effort、volatile、keep last 5。
 - 8 位元 PNG：RGBA 丟掉 alpha，灰階複製成三通道；16 位元 PNG 會報錯並點名檔案。
 - 檔案不存在、不是 PNG、資料夾是空的，都會報錯並點名路徑。
+- 權限不足這類讀檔 I/O 錯誤另外回報，點名路徑並帶出系統給的原因，不會說成找不到或不是 PNG。
 
 ## 資料
 
