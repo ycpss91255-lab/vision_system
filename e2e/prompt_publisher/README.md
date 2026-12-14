@@ -8,7 +8,7 @@
 prompt_publisher --config <prompts.toml> [--ros-args ...]
 ```
 
-`--config` 必填；`--ros-args` 之後交給 ROS。啟動後每個範例發布一則 `Prompt`，之後保持運作，收到 SIGINT 或 SIGTERM 時以 0 結束。設定或檔案有錯時不發布，印出錯誤並以非 0 結束。
+`--config` 必填；`--ros-args` 之後交給 ROS。啟動後每個範例發布一則 `Prompt`，之後保持運作，收到 SIGINT 或 SIGTERM 時以 0 結束。命令列、設定或檔案有錯時一則都不發布，印出錯誤並以 2 結束；ROS 初始化或發布失敗時以 1 結束。
 
 ## 設定格式
 
