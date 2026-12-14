@@ -60,6 +60,7 @@ pub fn collected_ok() -> Collected {
         object_geometry: out("r1", vec![geometry()]),
         object_pose: out("r1", vec![pose()]),
         pose_comparison: out("r1", vec![pose_cmp(0.05)]),
+        mark_offset: None,
     }
 }
 
@@ -84,5 +85,62 @@ pub fn expected() -> Expected {
             ),
             fc(OutputKind::PoseComparison, "distance", 0.05, 0.005),
         ],
+        ..Expected::default()
+    }
+}
+
+pub fn mark(prompt_name: &str, dx: f64) -> MarkSummary {
+    MarkSummary {
+        prompt_name: prompt_name.into(),
+        dx,
+        dy: -0.02,
+        dz: 0.003,
+        scale_m_per_px: 0.0005,
+        feature_row_px: 240.0,
+        feature_col_px: 320.0,
+    }
+}
+
+pub fn mark_offset(
+    request_id: &str,
+    status: u8,
+    marks: Vec<MarkSummary>,
+) -> Option<MarkOffsetSummary> {
+    Some(MarkOffsetSummary {
+        request_id: request_id.into(),
+        status,
+        reason: "synthetic reason".into(),
+        marks,
+    })
+}
+
+pub fn mark_only(mark_offset: Option<MarkOffsetSummary>) -> Collected {
+    Collected {
+        request_id: "r1".into(),
+        mask_comparison: None,
+        object_geometry: None,
+        object_pose: None,
+        pose_comparison: None,
+        mark_offset,
+    }
+}
+
+pub fn mc(prompt_name: &str, field: &str, value: f64, tol: f64) -> MarkCheck {
+    MarkCheck {
+        prompt_name: prompt_name.into(),
+        field: field.into(),
+        value,
+        tol,
+    }
+}
+
+pub fn mark_expected(status: Option<u8>, marks: Vec<MarkCheck>) -> Expected {
+    Expected {
+        mark_offset: MarkOffsetExpected {
+            status,
+            marks,
+            ..MarkOffsetExpected::default()
+        },
+        ..Expected::default()
     }
 }
