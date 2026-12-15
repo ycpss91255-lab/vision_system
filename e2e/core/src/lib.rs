@@ -449,7 +449,7 @@ impl fmt::Display for Violation {
                 output,
                 index,
                 field,
-            } => write!(f, "{output}[{index}].{field} is NaN"),
+            } => write!(f, "{output}[{index}].{field} is uncomputed (NaN or -1)"),
             Violation::StatusMismatch {
                 expected,
                 actual,
@@ -472,7 +472,10 @@ impl fmt::Display for Violation {
                 "mark_offset.marks.{prompt_name}.{field} = {actual}, expected {expected} ± {tol}"
             ),
             Violation::MarkNotANumber { prompt_name, field } => {
-                write!(f, "mark_offset.marks.{prompt_name}.{field} is NaN")
+                write!(
+                    f,
+                    "mark_offset.marks.{prompt_name}.{field} is uncomputed (NaN or -1)"
+                )
             }
             Violation::UnrequestedCheck { output } => {
                 write!(f, "{output}: checked in expected.toml but not requested")
@@ -757,7 +760,7 @@ enum Mismatch {
 }
 
 fn compare(actual: f64, value: f64, tol: f64) -> Option<Mismatch> {
-    if actual.is_nan() {
+    if actual.is_nan() || actual == -1.0 {
         Some(Mismatch::NotANumber)
     } else if (actual - value).abs() > tol {
         Some(Mismatch::OutOfTolerance(actual))
