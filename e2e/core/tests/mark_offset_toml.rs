@@ -194,13 +194,15 @@ fn a_negative_status_is_an_error() {
 }
 
 #[test]
-fn marks_alone_without_status_is_valid() {
-    let got = Expected::parse("[mark_offset.marks.mark_a]\ndx = { value = 0.01, tol = 0.002 }\n")
-        .expect("valid expected.toml");
-    assert_eq!(
-        got,
-        mark_expected(None, vec![mc("mark_a", "dx", 0.01, 0.002)])
-    );
+fn an_empty_mark_offset_is_an_error_naming_status() {
+    let msg = parse_err("[mark_offset]\n");
+    assert!(msg.contains("mark_offset.status"), "{msg}");
+}
+
+#[test]
+fn marks_without_status_are_an_error_naming_status() {
+    let msg = parse_err("[mark_offset.marks.mark_a]\ndx = { value = 0.01, tol = 0.002 }\n");
+    assert!(msg.contains("mark_offset.status"), "{msg}");
 }
 
 #[test]
