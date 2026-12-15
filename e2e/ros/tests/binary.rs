@@ -141,6 +141,20 @@ dx = { value = -0.49, tol = 0.025 }
 }
 
 #[test]
+fn a_run_without_results_still_lists_every_expected_item() {
+    let prefix = "e2e_bin_silent";
+    let expected = expected_file(prefix, "[mark_offset]\nstatus = 0\n");
+
+    let out = run_binary(prefix, &expected);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "stdout:\n{stdout}");
+    assert!(
+        stdout.contains("mark_offset.status：未收到／0／0"),
+        "{stdout}"
+    );
+}
+
+#[test]
 fn a_mark_offset_violation_fails_without_reporting_unrequested_outputs() {
     let prefix = "e2e_bin_fail";
     let _system = fake_system(prefix, "req-f");
