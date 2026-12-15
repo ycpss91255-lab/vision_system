@@ -139,6 +139,37 @@ fn nan_is_a_violation() {
 }
 
 #[test]
+fn minus_one_pixel_counts_are_uncomputed_even_with_large_tolerance() {
+    let mut c = collected_ok();
+    let mut item = mask(12.0, -1);
+    item.overlap_pixels = -1;
+    c.mask_comparison = out("r1", vec![item]);
+    let output = OutputKind::MaskComparison;
+    let e = Expected {
+        checks: vec![
+            fc(output, "overlap_pixels", 1000.0, 10000.0),
+            fc(output, "non_overlap_pixels", 340.0, 10000.0),
+        ],
+        ..Expected::default()
+    };
+    assert_eq!(
+        check_requested(&c, &e, FOUR_LINE_OUTPUTS),
+        vec![
+            Violation::NotANumber {
+                output,
+                index: 0,
+                field: "overlap_pixels".into(),
+            },
+            Violation::NotANumber {
+                output,
+                index: 0,
+                field: "non_overlap_pixels".into(),
+            },
+        ]
+    );
+}
+
+#[test]
 fn an_empty_array_with_checks_is_a_violation() {
     let mut c = collected_ok();
     c.pose_comparison = out("r1", vec![]);
