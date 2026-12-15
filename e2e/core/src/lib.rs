@@ -486,6 +486,15 @@ pub fn check_requested(
     expected: &Expected,
     requested: &[OutputKind],
 ) -> Vec<Violation> {
+    check_with_report(collected, expected, requested, |_| {})
+}
+
+pub fn check_with_report(
+    collected: &Collected,
+    expected: &Expected,
+    requested: &[OutputKind],
+    mut report: impl FnMut(String),
+) -> Vec<Violation> {
     if collected.request_id.is_empty() {
         return vec![Violation::EmptyRequestId];
     }
@@ -503,6 +512,7 @@ pub fn check_requested(
                 collected,
                 expected,
                 &mut violations,
+                &mut report,
             ),
             OutputKind::ObjectGeometry => check_output(
                 *output,
@@ -510,6 +520,7 @@ pub fn check_requested(
                 collected,
                 expected,
                 &mut violations,
+                &mut report,
             ),
             OutputKind::ObjectPose => check_output(
                 *output,
@@ -517,6 +528,7 @@ pub fn check_requested(
                 collected,
                 expected,
                 &mut violations,
+                &mut report,
             ),
             OutputKind::PoseComparison => check_output(
                 *output,
@@ -524,8 +536,11 @@ pub fn check_requested(
                 collected,
                 expected,
                 &mut violations,
+                &mut report,
             ),
-            OutputKind::MarkOffset => check_mark_offset(collected, expected, &mut violations),
+            OutputKind::MarkOffset => {
+                check_mark_offset(collected, expected, &mut violations, &mut report)
+            }
         }
     }
     violations
@@ -542,7 +557,12 @@ fn is_checked(output: OutputKind, expected: &Expected) -> bool {
     }
 }
 
-fn check_mark_offset(collected: &Collected, expected: &Expected, violations: &mut Vec<Violation>) {
+fn check_mark_offset(
+    collected: &Collected,
+    expected: &Expected,
+    violations: &mut Vec<Violation>,
+    report: &mut impl FnMut(String),
+) {
     let Some(received) = received_for(
         OutputKind::MarkOffset,
         &collected.mark_offset,
@@ -553,6 +573,10 @@ fn check_mark_offset(collected: &Collected, expected: &Expected, violations: &mu
         return;
     };
     if let Some(status) = expected.mark_offset.status {
+        report(format!(
+            "mark_offset.status：{}／{status}／0",
+            received.status
+        ));
         if status != received.status {
             violations.push(Violation::StatusMismatch {
                 expected: status,
@@ -574,7 +598,12 @@ fn check_mark_offset(collected: &Collected, expected: &Expected, violations: &mu
                 continue;
             }
         };
-        match compare(mark, &c.field, c.value, c.tol) {
+        let actual = mark.field(&c.field).unwrap_or(f64::NAN);
+        report(format!(
+            "mark_offset.marks.{}.{}：{actual}／{}／{}",
+            c.prompt_name, c.field, c.value, c.tol
+        ));
+        match compare(actual, c.value, c.tol) {
             Some(Mismatch::NotANumber) => violations.push(Violation::MarkNotANumber {
                 prompt_name: c.prompt_name.clone(),
                 field: c.field.clone(),
@@ -592,6 +621,12 @@ fn check_mark_offset(collected: &Collected, expected: &Expected, violations: &mu
         }
     }
     for prompt_name in &expected.mark_offset.present {
+        let count = received
+            .marks
+            .iter()
+            .filter(|mark| mark.prompt_name == *prompt_name)
+            .count();
+        report(format!("mark_offset.marks.{prompt_name}：{count}／1／0"));
         if let Err(violation) = unique_mark(&received.marks, prompt_name) {
             violations.push(violation);
         }
@@ -620,6 +655,7 @@ fn check_output<T: Fields>(
     collected: &Collected,
     expected: &Expected,
     violations: &mut Vec<Violation>,
+    report: &mut impl FnMut(String),
 ) {
     let Some(received) = received_for(output, received, |o| &o.request_id, collected, violations)
     else {
@@ -639,7 +675,12 @@ fn check_output<T: Fields>(
     }
     for (index, item) in received.items.iter().enumerate() {
         for c in &checks {
-            match compare(item, &c.field, c.value, c.tol) {
+            let actual = item.field(&c.field).unwrap_or(f64::NAN);
+            report(format!(
+                "{output}.{}：{actual}／{}／{}",
+                c.field, c.value, c.tol
+            ));
+            match compare(actual, c.value, c.tol) {
                 Some(Mismatch::NotANumber) => violations.push(Violation::NotANumber {
                     output,
                     index,
@@ -688,8 +729,7 @@ enum Mismatch {
     OutOfTolerance(f64),
 }
 
-fn compare(item: &impl Fields, field: &str, value: f64, tol: f64) -> Option<Mismatch> {
-    let actual = item.field(field).unwrap_or(f64::NAN);
+fn compare(actual: f64, value: f64, tol: f64) -> Option<Mismatch> {
     if actual.is_nan() {
         Some(Mismatch::NotANumber)
     } else if (actual - value).abs() > tol {
