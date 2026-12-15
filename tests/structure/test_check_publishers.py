@@ -87,6 +87,13 @@ class TestCheckPublishers(unittest.TestCase):
         self.assertIn("images.count：3／2／0", output)
         self.assertEqual(code, 1)
 
+    def test_rejects_same_pixels_with_wrong_shape(self):
+        a, b = image(1, [0]), image(2, [0, 255])
+        reshaped = image(1, [0, 255], height=2)
+        code, output = self.run_main((a, b), [a, b, reshaped] * 5)
+        self.assertIn("images.count：3／2／0", output)
+        self.assertEqual(code, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
