@@ -81,7 +81,16 @@ e2e_check --expected <expected.toml> --timeout-secs <n>
 | `just test` | CI gate：`test-structure` 加上 `test-e2e-check`，也就是包含 e2e 檢查程式的測試 |
 | `just test-structure` | 結構測試：`versions/dev.env` 與 `.multi.toml` 的組成、鍵名、版本只寫在一個地方 |
 | `just test-e2e-check` | e2e 檢查程式（`e2e/`，Rust＋rclrs）的單元與 ROS 整合測試，在 `e2e/Dockerfile` 的映像裡跑 |
-| `just e2e` | 端對端驗收（#3 的四個關卡）；multi_run#41／#42、vision_interfaces#1 與各模組映像到齊前會維持失敗 |
+| `just e2e` | 用 `example/` 合成資料驗證影像重播、範例發布及實際排程器的單步驟請求 |
+| `just acceptance` | 端對端驗收（#3 的四個關卡）；multi_run#41／#42、vision_interfaces#1 與各模組映像到齊前會維持失敗 |
+
+`just e2e` 依 `versions/dev.env` 的 `PIPELINE_SCHEDULER_TAG` 啟動排程器，並在另一個容器建置、執行本專案的工具。每次執行都有獨立的 Docker 網路，兩個容器共用 `ROS_DOMAIN_ID=42`，結束時清除容器、網路和臨時映像標籤。
+
+1. 訂閱 `e2e_image_publisher` 重播的 `example/images/`，從首張影像到它再次出現算一輪，依寬度排序後核對張數、尺寸和編碼。
+2. 訂閱 `prompt_publisher` 依 `example/prompts.toml` 發布的範例，核對名稱、影像與遮罩的尺寸和編碼，以及遮罩中 0 和 255 的像素數。兩個發布器的預期值都在 `example/expected.json`。
+3. `e2e_check` 呼叫排程器的 `Run`。排程器依 `example/pipeline.toml` 指揮唯一的步驟 `e2e_stand_in`，替身依 `example/stand_in.toml` 發布結果。檢查程式依請求編號收取結果，與 `example/expected.toml` 比對。
+
+每項列出「項目：實際值／預期值／容差」，精確比對的容差為 0。最後一行是 `E2E PASS` 或 `E2E FAIL`，失敗時結束碼非 0。
 
 `versions/dev.env` 的值只有兩種：`0.0.0` 表示該模組尚未發版；否則填模組 repo 的 git tag 原文 `vX.Y.Z` 或 `vX.Y.Z-rcN`（與映像 tag 相同，帶 `v`）。`.multi.toml` 目前是草稿（vision_system#3），欄位格式待 multi_run#41 決定：
 
