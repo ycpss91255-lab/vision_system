@@ -97,15 +97,15 @@ fn only_a_matching_once_publishes_the_configured_result_and_completes() {
     let (status_tx, status_rx) = mpsc::channel();
     let (result_tx, result_rx) = mpsc::channel();
     let (subscriptions_tx, subscriptions_rx) = mpsc::channel();
-    let probe = node.clone();
-    let _discovery = node
+    let subscriber = node.clone();
+    let _delayed_subscribe = node
         .create_timer_oneshot(Duration::from_millis(250), move || {
-            let statuses = probe
+            let statuses = subscriber
                 .create_subscription(STATUS.qos(qos.keep_last(100)), move |msg: StepStatus| {
                     status_tx.send(msg).unwrap()
                 })
                 .unwrap();
-            let results = probe
+            let results = subscriber
                 .create_subscription(OUTPUT, move |msg: MarkOffsetResult| {
                     result_tx.send(msg).unwrap()
                 })
