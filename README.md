@@ -19,7 +19,7 @@ vision 系統的**組裝 repo**：只描述系統由哪些模組組成，以及�
 
 `e2e/prompt_publisher` 是通用的範例發布器，依名稱發布 `vision_interfaces/Prompt`，設定格式與用法見 [prompt_publisher README](e2e/prompt_publisher/README.md)。
 
-`expected.toml` 每個輸出一段，每個欄位寫成 `{ value, tol }`，`value` 與 `tol` 都必須是有限數、`tol` 不可為負，通過條件是 `|實際值 - value| <= tol`，陣列裡每個元素都要通過；未知的段落、欄位或鍵都算錯誤：
+`expected.toml` 每個輸出一段，每個欄位寫成 `{ value, tol }`，`value` 與 `tol` 都必須是有限數，`value` 為 `-1` 或 `tol` 為負數時會在載入時報錯，通過條件是 `|實際值 - value| <= tol`，陣列裡每個元素都要通過；未知的段落、欄位或鍵都算錯誤：
 
 ```toml
 [mask_comparison]
@@ -42,17 +42,17 @@ dx = { value = 0.01, tol = 0.002 }
 feature_col_px = { value = 320, tol = 4 }
 ```
 
-- `status` 是 0–255 的整數，必須完全相等；不寫就不檢查 status。不符時訊息會附上 `reason`。
+- 只要設定 `mark_offset`，就必須填寫 `status`，即使只列出 `marks` 也一樣。`status` 必須是 0–255 的整數，與實際值不符時，錯誤訊息會附上 `reason`。
 - `marks.<prompt_name>` 底下的欄位是 `dx`、`dy`、`dz`、`scale_m_per_px`、`feature_row_px`、`feature_col_px`，沿用 `{ value, tol }` 的規則。
 - `marks.<prompt_name>` 底下沒有欄位時，只檢查這個 prompt_name 有沒有出現在收到的 `marks` 裡。
-- 可以只寫 `status`，也可以只寫 `marks`。`[mark_offset]` 底下除了 `status` 和 `marks` 以外的鍵、超出範圍或不是整數的 `status` 都算解析錯誤。
+- 可以只寫 `status`。`[mark_offset]` 底下除了 `status` 和 `marks` 以外的鍵、超出範圍或不是整數的 `status` 都算解析錯誤。
 - 檢查的 prompt_name 不在收到的 `marks` 裡算錯，同一個 prompt_name 只報一次；收到的 `marks` 裡同一個 prompt_name 出現多次、而 `expected.toml` 又檢查它，也算錯（不知道要比哪一筆）。訊息都會寫出 prompt_name 和欄位名稱。
 
 比對規則：
 
 - 請求編號由排程器產生，從 `Run` 回應的 `request_id` 取得，檢查程式不自己產生。編號是空字串直接判錯，因為沒有東西能把輸出綁到同一個請求。
 - 某個輸出沒收到、帶的是別的請求編號（不再比對它的值）、或 `expected.toml` 有檢查它但陣列是空的，都算錯。
-- 檢查到的欄位是 NaN 算錯。
+- 受檢欄位的實際值為 `-1` 或 `NaN` 時，視為未計算，不論容差多大都算錯。
 - 比對核心可以指定這次要求哪些輸出：只有要求的輸出才檢查是否收到與請求編號，沒要求的輸出不檢查；`expected.toml` 檢查了某個輸出、這次卻沒要求它，算錯（檢查了沒要求的輸出）。`e2e_check` 把命令列 `--output` 指定的輸出當成這次要求的輸出。
 
 呼叫 `Run` 的流程：
