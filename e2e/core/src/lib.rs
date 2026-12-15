@@ -337,6 +337,9 @@ fn parse_mark_offset(section: &toml::Value) -> Result<MarkOffsetExpected, ParseE
             _ => return err(format!("mark_offset: unknown key {key}")),
         }
     }
+    if expected.status.is_none() {
+        return err("mark_offset.status is required".into());
+    }
     Ok(expected)
 }
 

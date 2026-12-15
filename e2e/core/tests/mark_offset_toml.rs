@@ -52,6 +52,9 @@ feature_col_px = { value = 320, tol = 4 }
 #[test]
 fn every_mark_field_is_accepted() {
     let text = r#"
+[mark_offset]
+status = 0
+
 [mark_offset.marks.mark_a]
 dx = { value = 0.01, tol = 0.001 }
 dy = { value = 0.02, tol = 0.001 }
@@ -61,7 +64,7 @@ feature_row_px = { value = 240, tol = 2 }
 feature_col_px = { value = 320, tol = 2 }
 "#;
     let got = Expected::parse(text).expect("valid expected.toml");
-    assert_eq!(got.mark_offset.status, None);
+    assert_eq!(got.mark_offset.status, Some(0));
     assert_eq!(got.mark_offset.marks.len(), 6);
     assert!(got.checks.is_empty());
 }

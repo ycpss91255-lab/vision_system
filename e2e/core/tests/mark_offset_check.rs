@@ -420,7 +420,7 @@ fn an_unrequested_mark_offset_with_another_request_id_is_ignored() {
 }
 
 fn parsed(text: &str) -> Expected {
-    Expected::parse(text).expect("valid expected.toml")
+    Expected::parse(&format!("[mark_offset]\nstatus = 0\n{text}")).expect("valid expected.toml")
 }
 
 #[test]
