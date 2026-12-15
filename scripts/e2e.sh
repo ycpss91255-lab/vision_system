@@ -11,7 +11,7 @@ cleanup() {
     status=$?
     set +e
     if ((status)); then
-        docker logs "$scheduler" 2>/dev/null
+        docker logs "$scheduler" 2>&1
     fi
     docker container rm -f "$runner" "$scheduler" >/dev/null 2>&1 || status=1
     docker network rm "$network" >/dev/null || status=1
