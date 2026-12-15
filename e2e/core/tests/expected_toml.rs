@@ -106,6 +106,16 @@ fn a_bare_number_instead_of_value_and_tol_is_an_error() {
 }
 
 #[test]
+fn minus_one_as_expected_overlap_pixels_is_an_error() {
+    parse_err("[mask_comparison]\noverlap_pixels = { value = -1, tol = 10 }\n");
+}
+
+#[test]
+fn minus_one_as_expected_non_overlap_pixels_is_an_error() {
+    parse_err("[mask_comparison]\nnon_overlap_pixels = { value = -1, tol = 10 }\n");
+}
+
+#[test]
 fn a_negative_tol_is_an_error() {
     let msg = parse_err("[pose_comparison]\ndistance = { value = 0.05, tol = -0.01 }\n");
     assert!(msg.contains("tol"), "{msg}");
