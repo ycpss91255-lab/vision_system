@@ -29,25 +29,27 @@ def main():
     expected = json.loads(Path("expected.json").read_text())
     rclpy.init()
     node = rclpy.create_node("check_publishers")
-    images = []
+    required = {frame["sha256"] for frame in expected["images"]}
+    images = {}
     prompts = []
-    node.create_subscription(Image, "/demo/image", images.append, qos_profile_sensor_data)
+
+    def collect(image):
+        frame = summarize(image)
+        images.setdefault(frame["sha256"], frame)
+
+    node.create_subscription(Image, "/demo/image", collect, qos_profile_sensor_data)
     qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
     node.create_subscription(Prompt, "/demo/prompt", prompts.append, qos)
     deadline = time.monotonic() + 15
-    cycle = None
     while time.monotonic() < deadline:
         rclpy.spin_once(node, timeout_sec=0.1)
-        if cycle is None and len(images) > 1 and images[-1].data == images[0].data:
-            cycle = images[:-1]
-        if cycle and prompts:
+        if prompts and required <= images.keys():
             break
-    frames = sorted(map(summarize, cycle or images), key=lambda frame: frame["width"])
-    valid = check("images.count", len(frames), len(expected["images"]))
+    valid = check("images.count", len(images), len(expected["images"]))
     for i, frame in enumerate(expected["images"]):
-        valid &= check(f"images[{i}]", frames[i] if i < len(frames) else {}, frame)
-    if not cycle or not prompts:
-        raise SystemExit("Timed out waiting for a full image cycle and prompt")
+        valid &= check(f"images[{i}]", images.get(frame["sha256"], {}), frame)
+    if not prompts or not required <= images.keys():
+        raise SystemExit("Timed out waiting for all images and prompt")
     prompt = prompts[0]
     mask = summarize(prompt.mask)
     mask.update(pixels_0=prompt.mask.data.count(0), pixels_255=prompt.mask.data.count(255))
