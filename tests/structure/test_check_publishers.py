@@ -22,11 +22,11 @@ class TestCheckPublishers(unittest.TestCase):
             width=2, height=1, encoding="rgb8", sha256=hashlib.sha256(pixels).hexdigest()
         )
         check = script["check"]
-        metadata = script["metadata"]
+        summarize = script["summarize"]
         with redirect_stdout(io.StringIO()):
-            original = check("images[0]", metadata(image), expected)
+            original = check("images[0]", summarize(image), expected)
             image.data = bytes([1, 2, 3, 4, 5, 7])
-            changed = check("images[0]", metadata(image), expected)
+            changed = check("images[0]", summarize(image), expected)
         self.assertEqual((original, changed), (True, False))
 
 
