@@ -81,6 +81,12 @@ class TestCheckPublishers(unittest.TestCase):
         self.assertIn("images[0].sha256：None／", output)
         self.assertNotEqual(code, 0)
 
+    def test_rejects_unexpected_image_published_after_expected_ones(self):
+        a, b, extra = image(1, [0]), image(2, [0, 255]), image(1, [7])
+        code, output = self.run_main((a, b), [a, b, extra] * 5)
+        self.assertIn("images.count：3／2／0", output)
+        self.assertEqual(code, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
