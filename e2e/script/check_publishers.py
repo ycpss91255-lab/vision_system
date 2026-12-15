@@ -39,7 +39,7 @@ def main():
 
     def collect(image):
         frame = summarize(image)
-        images.setdefault(frame["sha256"], frame)
+        images[tuple(frame.values())] = frame
         sightings[frame["sha256"]] += 1
 
     def complete():
@@ -54,8 +54,9 @@ def main():
         if complete():
             break
     valid = check("images.count", len(images), len(expected["images"]))
+    received = {frame["sha256"]: frame for frame in images.values()}
     for i, frame in enumerate(expected["images"]):
-        valid &= check(f"images[{i}]", images.get(frame["sha256"], {}), frame)
+        valid &= check(f"images[{i}]", received.get(frame["sha256"], {}), frame)
     if not complete():
         raise SystemExit("Timed out waiting for all images and prompt")
     prompt = prompts[0]
