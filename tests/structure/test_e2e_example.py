@@ -32,9 +32,7 @@ class TestE2eExample(unittest.TestCase):
             entries[f"prompt.{key}"] = expected["prompt"][key]
         for path, entry in entries.items():
             with self.subTest(path=path):
-                self.assertIn("sha256", entry)
-                self.assertIsInstance(entry["sha256"], str)
-                self.assertRegex(entry["sha256"], r"\A[0-9a-fA-F]{64}\Z")
+                self.assertRegex(entry.get("sha256", ""), r"\A[0-9a-f]{64}\Z")
 
     def test_example_inputs_and_expected_results(self):
         self.assertTrue(EXAMPLE.is_dir(), "missing example/")
