@@ -4,7 +4,7 @@
   <name>e2e_stand_in</name>
   <version>0.1.0</version>
   <description>Single-step mark offset publisher for system tests.</description>
-  <maintainer email="noreply@openai.com">Codex</maintainer>
+  <maintainer email="54975526+ycpss91255@users.noreply.github.com">cyc</maintainer>
   <license>Apache-2.0</license>
 
   <depend>vision_interfaces</depend>
