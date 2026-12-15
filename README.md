@@ -15,7 +15,7 @@ vision 系統的**組裝 repo**：只描述系統由哪些模組組成，以及�
 
 整個系統的端對端驗證放在這裡；各模組只驗證自己的輸入與輸出（D18）。
 
-`e2e/` 是 e2e 檢查程式 `e2e_check`：訂閱命令列用 `--output` 指定的 pipeline 輸出（mask_comparison、object_geometry、object_pose、pose_comparison、mark_offset 其中幾個），呼叫排程器的 `Run` 服務（`pipeline_scheduler_msgs` v0.2.0-rc1）送出一次請求，只收集回應裡那個 `request_id` 的輸出，收齊後再和 `expected.toml` 比對。`e2e/core` 是純 Rust 的比對邏輯，不依賴 ROS（D9）；`e2e/ros` 負責訂閱和呼叫 `Run`。要收哪些輸出、各自的 topic 都從命令列傳入。
+`e2e/` 是 e2e 檢查程式 `e2e_check`：訂閱命令列用 `--output` 指定的 pipeline 輸出（mask_comparison、object_geometry、object_pose、pose_comparison、mark_offset 其中幾個），呼叫排程器的 `Run` 服務（`pipeline_scheduler_msgs` v0.2.0-rc2）送出一次請求，只收集回應裡那個 `request_id` 的輸出，收齊後再和 `expected.toml` 比對。`e2e/core` 是純 Rust 的比對邏輯，不依賴 ROS（D9）；`e2e/ros` 負責訂閱和呼叫 `Run`。要收哪些輸出、各自的 topic 都從命令列傳入。
 
 `e2e/prompt_publisher` 是通用的範例發布器，依名稱發布 `vision_interfaces/Prompt`，設定格式與用法見 [prompt_publisher README](e2e/prompt_publisher/README.md)。
 
