@@ -337,6 +337,9 @@ fn parse_mark_offset(section: &toml::Value) -> Result<MarkOffsetExpected, ParseE
             _ => return err(format!("mark_offset: unknown key {key}")),
         }
     }
+    if expected.status.is_none() {
+        return err("mark_offset.status is required".into());
+    }
     Ok(expected)
 }
 
@@ -359,6 +362,9 @@ fn parse_tolerance(at: &str, spec: &toml::Value) -> Result<(f64, f64), ParseErro
         Some(_) => Err(ParseError(format!("{at}: {key} must be a number"))),
     };
     let value = number("value")?;
+    if value == -1.0 {
+        return Err(ParseError(format!("{at}: value must not be -1")));
+    }
     let tol = number("tol")?;
     if tol < 0.0 {
         return Err(ParseError(format!("{at}: tol must be >= 0, got {tol}")));
@@ -446,7 +452,7 @@ impl fmt::Display for Violation {
                 output,
                 index,
                 field,
-            } => write!(f, "{output}[{index}].{field} is NaN"),
+            } => write!(f, "{output}[{index}].{field} is uncomputed (NaN or -1)"),
             Violation::StatusMismatch {
                 expected,
                 actual,
@@ -469,7 +475,10 @@ impl fmt::Display for Violation {
                 "mark_offset.marks.{prompt_name}.{field} = {actual}, expected {expected} ± {tol}"
             ),
             Violation::MarkNotANumber { prompt_name, field } => {
-                write!(f, "mark_offset.marks.{prompt_name}.{field} is NaN")
+                write!(
+                    f,
+                    "mark_offset.marks.{prompt_name}.{field} is uncomputed (NaN or -1)"
+                )
             }
             Violation::UnrequestedCheck { output } => {
                 write!(f, "{output}: checked in expected.toml but not requested")
@@ -754,7 +763,7 @@ enum Mismatch {
 }
 
 fn compare(actual: f64, value: f64, tol: f64) -> Option<Mismatch> {
-    if actual.is_nan() {
+    if actual.is_nan() || actual == -1.0 {
         Some(Mismatch::NotANumber)
     } else if (actual - value).abs() > tol {
         Some(Mismatch::OutOfTolerance(actual))

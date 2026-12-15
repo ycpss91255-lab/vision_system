@@ -144,6 +144,19 @@ fn a_nan_mark_field_is_a_violation() {
 }
 
 #[test]
+fn a_minus_one_mark_field_is_a_violation_even_with_large_tolerance() {
+    let c = mark_only(mark_offset("r1", 0, vec![mark("mark_a", -1.0)]));
+    let e = mark_expected(None, vec![mc("mark_a", "dx", 0.0, 100.0)]);
+    assert_eq!(
+        check_requested(&c, &e, ONLY_MARK),
+        vec![Violation::MarkNotANumber {
+            prompt_name: "mark_a".into(),
+            field: "dx".into(),
+        }]
+    );
+}
+
+#[test]
 fn a_requested_mark_offset_not_received_is_missing() {
     assert_eq!(
         check_requested(&mark_only(None), &mark_expected(Some(0), vec![]), ONLY_MARK),
@@ -420,7 +433,7 @@ fn an_unrequested_mark_offset_with_another_request_id_is_ignored() {
 }
 
 fn parsed(text: &str) -> Expected {
-    Expected::parse(text).expect("valid expected.toml")
+    Expected::parse(&format!("[mark_offset]\nstatus = 0\n{text}")).expect("valid expected.toml")
 }
 
 #[test]

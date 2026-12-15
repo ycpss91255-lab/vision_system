@@ -52,6 +52,9 @@ feature_col_px = { value = 320, tol = 4 }
 #[test]
 fn every_mark_field_is_accepted() {
     let text = r#"
+[mark_offset]
+status = 0
+
 [mark_offset.marks.mark_a]
 dx = { value = 0.01, tol = 0.001 }
 dy = { value = 0.02, tol = 0.001 }
@@ -61,7 +64,7 @@ feature_row_px = { value = 240, tol = 2 }
 feature_col_px = { value = 320, tol = 2 }
 "#;
     let got = Expected::parse(text).expect("valid expected.toml");
-    assert_eq!(got.mark_offset.status, None);
+    assert_eq!(got.mark_offset.status, Some(0));
     assert_eq!(got.mark_offset.marks.len(), 6);
     assert!(got.checks.is_empty());
 }
@@ -194,13 +197,26 @@ fn a_negative_status_is_an_error() {
 }
 
 #[test]
-fn marks_alone_without_status_is_valid() {
-    let got = Expected::parse("[mark_offset.marks.mark_a]\ndx = { value = 0.01, tol = 0.002 }\n")
-        .expect("valid expected.toml");
-    assert_eq!(
-        got,
-        mark_expected(None, vec![mc("mark_a", "dx", 0.01, 0.002)])
-    );
+fn minus_one_as_expected_mark_value_is_an_error_naming_the_field() {
+    for literal in ["-1", "-1.0"] {
+        let text = format!(
+            "[mark_offset]\nstatus = 0\n[mark_offset.marks.mark_a]\ndx = {{ value = {literal}, tol = 1 }}\n"
+        );
+        let msg = parse_err(&text);
+        assert!(msg.contains("mark_offset.marks.mark_a.dx"), "{msg}");
+    }
+}
+
+#[test]
+fn an_empty_mark_offset_is_an_error_naming_status() {
+    let msg = parse_err("[mark_offset]\n");
+    assert!(msg.contains("mark_offset.status"), "{msg}");
+}
+
+#[test]
+fn marks_without_status_are_an_error_naming_status() {
+    let msg = parse_err("[mark_offset.marks.mark_a]\ndx = { value = 0.01, tol = 0.002 }\n");
+    assert!(msg.contains("mark_offset.status"), "{msg}");
 }
 
 #[test]
