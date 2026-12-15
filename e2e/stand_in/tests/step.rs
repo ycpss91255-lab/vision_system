@@ -10,6 +10,7 @@ use ros_env::vision_interfaces::msg::MarkOffsetResult;
 const STATUS: &str = "/probe/pipeline_scheduler/step_status";
 const OUTPUT: &str = "/probe/demo/offset/mark_offset";
 const ONCE: u8 = 1;
+const STOP: u8 = 3;
 const STARTED: u8 = 1;
 const DONE: u8 = 2;
 const FAILED: u8 = 3;
@@ -108,6 +109,7 @@ fn only_a_matching_once_publishes_the_configured_result_and_completes() {
     for (request_id, step, mode) in [
         ("ignored", "other", ONCE),
         ("invalid", "offset", 0),
+        ("stopped", "offset", STOP),
         ("req-a", "offset", ONCE),
         ("req-b", "offset", ONCE),
     ] {
