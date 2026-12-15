@@ -197,6 +197,17 @@ fn a_negative_status_is_an_error() {
 }
 
 #[test]
+fn minus_one_as_expected_mark_value_is_an_error_naming_the_field() {
+    for literal in ["-1", "-1.0"] {
+        let text = format!(
+            "[mark_offset]\nstatus = 0\n[mark_offset.marks.mark_a]\ndx = {{ value = {literal}, tol = 1 }}\n"
+        );
+        let msg = parse_err(&text);
+        assert!(msg.contains("mark_offset.marks.mark_a.dx"), "{msg}");
+    }
+}
+
+#[test]
 fn an_empty_mark_offset_is_an_error_naming_status() {
     let msg = parse_err("[mark_offset]\n");
     assert!(msg.contains("mark_offset.status"), "{msg}");
