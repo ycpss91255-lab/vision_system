@@ -83,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _commands = node.create_subscription(
         format!("{scheduler}/step_command").qos(qos.keep_last(10)),
         move |cmd: StepCommand| {
-            if cmd.step != step.as_ref() {
+            if cmd.step != step.as_ref() || cmd.mode == StepCommand::STOP {
                 return;
             }
             let report = |state, detail, duration_ms| {
