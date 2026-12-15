@@ -557,6 +557,29 @@ fn is_checked(output: OutputKind, expected: &Expected) -> bool {
     }
 }
 
+const ABSENT: &str = "未收到";
+
+fn row(item: String, actual: impl fmt::Display, expected: f64, tol: f64) -> String {
+    format!("{item}：{actual}／{expected}／{tol}")
+}
+
+fn mark_item(c: &MarkCheck) -> String {
+    format!("mark_offset.marks.{}.{}", c.prompt_name, c.field)
+}
+
+fn report_absent_mark_offset(expected: &MarkOffsetExpected, report: &mut impl FnMut(String)) {
+    if let Some(status) = expected.status {
+        report(row("mark_offset.status".into(), ABSENT, status.into(), 0.0));
+    }
+    for c in &expected.marks {
+        report(row(mark_item(c), ABSENT, c.value, c.tol));
+    }
+    for prompt_name in &expected.present {
+        let item = format!("mark_offset.marks.{prompt_name}");
+        report(row(item, ABSENT, 1.0, 0.0));
+    }
+}
+
 fn check_mark_offset(
     collected: &Collected,
     expected: &Expected,
@@ -570,13 +593,12 @@ fn check_mark_offset(
         collected,
         violations,
     ) else {
+        report_absent_mark_offset(&expected.mark_offset, report);
         return;
     };
     if let Some(status) = expected.mark_offset.status {
-        report(format!(
-            "mark_offset.status：{}／{status}／0",
-            received.status
-        ));
+        let item = "mark_offset.status".into();
+        report(row(item, received.status, status.into(), 0.0));
         if status != received.status {
             violations.push(Violation::StatusMismatch {
                 expected: status,
@@ -587,22 +609,19 @@ fn check_mark_offset(
     }
     let mut reported: Vec<&str> = Vec::new();
     for c in &expected.mark_offset.marks {
-        if reported.contains(&c.prompt_name.as_str()) {
-            continue;
-        }
         let mark = match unique_mark(&received.marks, &c.prompt_name) {
             Ok(mark) => mark,
             Err(violation) => {
-                reported.push(&c.prompt_name);
-                violations.push(violation);
+                report(row(mark_item(c), ABSENT, c.value, c.tol));
+                if !reported.contains(&c.prompt_name.as_str()) {
+                    reported.push(&c.prompt_name);
+                    violations.push(violation);
+                }
                 continue;
             }
         };
         let actual = mark.field(&c.field).unwrap_or(f64::NAN);
-        report(format!(
-            "mark_offset.marks.{}.{}：{actual}／{}／{}",
-            c.prompt_name, c.field, c.value, c.tol
-        ));
+        report(row(mark_item(c), actual, c.value, c.tol));
         match compare(actual, c.value, c.tol) {
             Some(Mismatch::NotANumber) => violations.push(Violation::MarkNotANumber {
                 prompt_name: c.prompt_name.clone(),
@@ -626,7 +645,8 @@ fn check_mark_offset(
             .iter()
             .filter(|mark| mark.prompt_name == *prompt_name)
             .count();
-        report(format!("mark_offset.marks.{prompt_name}：{count}／1／0"));
+        let item = format!("mark_offset.marks.{prompt_name}");
+        report(row(item, count, 1.0, 0.0));
         if let Err(violation) = unique_mark(&received.marks, prompt_name) {
             violations.push(violation);
         }
@@ -657,15 +677,21 @@ fn check_output<T: Fields>(
     violations: &mut Vec<Violation>,
     report: &mut impl FnMut(String),
 ) {
-    let Some(received) = received_for(output, received, |o| &o.request_id, collected, violations)
-    else {
-        return;
-    };
     let checks: Vec<&FieldCheck> = expected
         .checks
         .iter()
         .filter(|c| c.output == output)
         .collect();
+    let received = received_for(output, received, |o| &o.request_id, collected, violations);
+    if received.is_none_or(|r| r.items.is_empty()) {
+        for c in &checks {
+            let item = format!("{output}.{}", c.field);
+            report(row(item, ABSENT, c.value, c.tol));
+        }
+    }
+    let Some(received) = received else {
+        return;
+    };
     if checks.is_empty() {
         return;
     }
@@ -676,10 +702,8 @@ fn check_output<T: Fields>(
     for (index, item) in received.items.iter().enumerate() {
         for c in &checks {
             let actual = item.field(&c.field).unwrap_or(f64::NAN);
-            report(format!(
-                "{output}.{}：{actual}／{}／{}",
-                c.field, c.value, c.tol
-            ));
+            let name = format!("{output}.{}", c.field);
+            report(row(name, actual, c.value, c.tol));
             match compare(actual, c.value, c.tol) {
                 Some(Mismatch::NotANumber) => violations.push(Violation::NotANumber {
                     output,
