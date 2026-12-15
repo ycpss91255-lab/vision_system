@@ -1,0 +1,6 @@
+[module]
+name = "e2e_stand_in"
+
+[[outputs]]
+port = "mark_offset"
+type = "vision_interfaces/msg/MarkOffsetResult"

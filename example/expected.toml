@@ -1,0 +1,7 @@
+[mark_offset]
+status = 0
+
+[mark_offset.marks.mark_a]
+dx = { value = 0.125, tol = 0.001 }
+dy = { value = -0.375, tol = 0.001 }
+dz = { value = 0.0625, tol = 0.001 }

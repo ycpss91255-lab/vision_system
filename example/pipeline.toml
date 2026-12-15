@@ -1,0 +1,15 @@
+[pipeline]
+name = "demo"
+mode = "on_request"
+timeout_ms = 10000
+
+[modules]
+paths = ["."]
+
+[[step]]
+name = "offset"
+module = "e2e_stand_in"
+
+[[output]]
+name = "mark_offset"
+from = "offset.mark_offset"
