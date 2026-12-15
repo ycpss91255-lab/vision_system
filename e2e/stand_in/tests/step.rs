@@ -9,6 +9,7 @@ use ros_env::vision_interfaces::msg::MarkOffsetResult;
 
 const STATUS: &str = "/probe/pipeline_scheduler/step_status";
 const OUTPUT: &str = "/probe/demo/offset/mark_offset";
+const PROBE: &str = "discovery";
 const ONCE: u8 = 1;
 const STOP: u8 = 3;
 const STARTED: u8 = 1;
@@ -82,19 +83,6 @@ fn only_a_matching_once_publishes_the_configured_result_and_completes() {
             "/probe/pipeline_scheduler/step_command".qos(qos.keep_last(10)),
         )
         .unwrap();
-    let (status_tx, status_rx) = mpsc::channel();
-    let _statuses = node
-        .create_subscription(STATUS.qos(qos.keep_last(100)), move |msg: StepStatus| {
-            status_tx.send(msg).unwrap()
-        })
-        .unwrap();
-    let (result_tx, result_rx) = mpsc::channel();
-    let _results = node
-        .create_subscription(OUTPUT, move |msg: MarkOffsetResult| {
-            result_tx.send(msg).unwrap()
-        })
-        .unwrap();
-
     let mut process = start();
     let deadline = Instant::now() + Duration::from_secs(15);
     while commands.get_subscription_count().unwrap() == 0
@@ -106,13 +94,27 @@ fn only_a_matching_once_publishes_the_configured_result_and_completes() {
         spin(&mut executor);
     }
 
-    for (request_id, step, mode) in [
-        ("ignored", "other", ONCE),
-        ("invalid", "offset", 0),
-        ("stopped", "offset", STOP),
-        ("req-a", "offset", ONCE),
-        ("req-b", "offset", ONCE),
-    ] {
+    let (status_tx, status_rx) = mpsc::channel();
+    let (result_tx, result_rx) = mpsc::channel();
+    let (subscriptions_tx, subscriptions_rx) = mpsc::channel();
+    let subscriber = node.clone();
+    let _delayed_subscribe = node
+        .create_timer_oneshot(Duration::from_millis(250), move || {
+            let statuses = subscriber
+                .create_subscription(STATUS.qos(qos.keep_last(100)), move |msg: StepStatus| {
+                    status_tx.send(msg).unwrap()
+                })
+                .unwrap();
+            let results = subscriber
+                .create_subscription(OUTPUT, move |msg: MarkOffsetResult| {
+                    result_tx.send(msg).unwrap()
+                })
+                .unwrap();
+            subscriptions_tx.send((statuses, results)).unwrap();
+        })
+        .unwrap();
+
+    let send = |request_id: &str, step: &str, mode| {
         commands
             .publish(StepCommand {
                 request_id: request_id.into(),
@@ -122,6 +124,29 @@ fn only_a_matching_once_publishes_the_configured_result_and_completes() {
                 ..Default::default()
             })
             .unwrap();
+    };
+    let mut status_ready = false;
+    let mut result_ready = false;
+    while !status_ready || !result_ready {
+        assert!(process.0.try_wait().unwrap().is_none(), "early exit");
+        assert!(
+            Instant::now() < deadline,
+            "discovery timed out: status={status_ready}, result={result_ready}"
+        );
+        send(PROBE, "offset", ONCE);
+        spin(&mut executor);
+        status_ready |= status_rx.try_iter().any(|s| s.request_id == PROBE);
+        result_ready |= result_rx.try_iter().any(|r| r.header.request_id == PROBE);
+    }
+
+    for (request_id, step, mode) in [
+        ("ignored", "other", ONCE),
+        ("invalid", "offset", 0),
+        ("stopped", "offset", STOP),
+        ("req-a", "offset", ONCE),
+        ("req-b", "offset", ONCE),
+    ] {
+        send(request_id, step, mode);
     }
 
     let mut statuses = Vec::new();
@@ -129,10 +154,17 @@ fn only_a_matching_once_publishes_the_configured_result_and_completes() {
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline && (statuses.len() < 5 || results.len() < 2) {
         spin(&mut executor);
-        statuses.extend(status_rx.try_iter());
-        results.extend(result_rx.try_iter());
+        statuses.extend(status_rx.try_iter().filter(|s| s.request_id != PROBE));
+        results.extend(
+            result_rx
+                .try_iter()
+                .filter(|r| r.header.request_id != PROBE),
+        );
     }
 
+    let _subscriptions = subscriptions_rx
+        .try_recv()
+        .expect("missing probe subscriptions");
     assert_eq!(statuses.len(), 5, "{statuses:?}");
     assert_eq!(statuses[0].request_id, "invalid");
     assert_eq!(statuses[0].state, FAILED);
