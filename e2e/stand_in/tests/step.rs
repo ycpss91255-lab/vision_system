@@ -82,19 +82,6 @@ fn only_a_matching_once_publishes_the_configured_result_and_completes() {
             "/probe/pipeline_scheduler/step_command".qos(qos.keep_last(10)),
         )
         .unwrap();
-    let (status_tx, status_rx) = mpsc::channel();
-    let _statuses = node
-        .create_subscription(STATUS.qos(qos.keep_last(100)), move |msg: StepStatus| {
-            status_tx.send(msg).unwrap()
-        })
-        .unwrap();
-    let (result_tx, result_rx) = mpsc::channel();
-    let _results = node
-        .create_subscription(OUTPUT, move |msg: MarkOffsetResult| {
-            result_tx.send(msg).unwrap()
-        })
-        .unwrap();
-
     let mut process = start();
     let deadline = Instant::now() + Duration::from_secs(15);
     while commands.get_subscription_count().unwrap() == 0
@@ -105,6 +92,26 @@ fn only_a_matching_once_publishes_the_configured_result_and_completes() {
         assert!(Instant::now() < deadline, "missing stand-in endpoints");
         spin(&mut executor);
     }
+
+    let (status_tx, status_rx) = mpsc::channel();
+    let (result_tx, result_rx) = mpsc::channel();
+    let (subscriptions_tx, subscriptions_rx) = mpsc::channel();
+    let probe = node.clone();
+    let _discovery = node
+        .create_timer_oneshot(Duration::from_millis(250), move || {
+            let statuses = probe
+                .create_subscription(STATUS.qos(qos.keep_last(100)), move |msg: StepStatus| {
+                    status_tx.send(msg).unwrap()
+                })
+                .unwrap();
+            let results = probe
+                .create_subscription(OUTPUT, move |msg: MarkOffsetResult| {
+                    result_tx.send(msg).unwrap()
+                })
+                .unwrap();
+            subscriptions_tx.send((statuses, results)).unwrap();
+        })
+        .unwrap();
 
     for (request_id, step, mode) in [
         ("ignored", "other", ONCE),
@@ -133,6 +140,9 @@ fn only_a_matching_once_publishes_the_configured_result_and_completes() {
         results.extend(result_rx.try_iter());
     }
 
+    let _subscriptions = subscriptions_rx
+        .try_recv()
+        .expect("missing probe subscriptions");
     assert_eq!(statuses.len(), 5, "{statuses:?}");
     assert_eq!(statuses[0].request_id, "invalid");
     assert_eq!(statuses[0].state, FAILED);
