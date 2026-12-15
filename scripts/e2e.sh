@@ -10,6 +10,7 @@ runtime="vision_system-scheduler:run-$$"
 cleanup() {
     status=$?
     set +e
+    trap '' INT TERM HUP
     if ((status)); then
         docker logs "$scheduler" 2>&1
     fi
