@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "ros", "image_publisher", "prompt_publisher"]
+members = ["core", "ros", "image_publisher", "prompt_publisher", "stand_in"]
 
 [workspace.package]
 version = "0.1.0"
