@@ -362,6 +362,9 @@ fn parse_tolerance(at: &str, spec: &toml::Value) -> Result<(f64, f64), ParseErro
         Some(_) => Err(ParseError(format!("{at}: {key} must be a number"))),
     };
     let value = number("value")?;
+    if value == -1.0 {
+        return Err(ParseError(format!("{at}: value must not be -1")));
+    }
     let tol = number("tol")?;
     if tol < 0.0 {
         return Err(ParseError(format!("{at}: tol must be >= 0, got {tol}")));
