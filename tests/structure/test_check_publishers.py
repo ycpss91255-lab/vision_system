@@ -11,6 +11,10 @@ from unittest.mock import Mock, patch
 from _composition import ROOT
 
 
+def image(width, pixels, height=1):
+    return SimpleNamespace(width=width, height=height, encoding="mono8", data=bytes(pixels))
+
+
 class TestCheckPublishers(unittest.TestCase):
     def setUp(self):
         modules = ("rclpy", "rclpy.qos", "sensor_msgs.msg", "vision_interfaces.msg")
@@ -31,13 +35,13 @@ class TestCheckPublishers(unittest.TestCase):
             changed = check("images[0]", summarize(image), expected)
         self.assertEqual((original, changed), (True, False))
 
-    def test_checks_both_images_after_dropped_frames(self):
-        a = SimpleNamespace(width=1, height=1, encoding="mono8", data=bytes([0]))
-        b = SimpleNamespace(width=2, height=1, encoding="mono8", data=bytes([0, 255]))
-        prompt = SimpleNamespace(name="demo", image=b, mask=b)
-        images = [self.script["summarize"](image) for image in (a, b)]
-        expected = dict(images=images, prompt=dict(name="demo"))
-        frames = iter([a, a, a, b, a])
+    def run_main(self, images, frames):
+        prompt = SimpleNamespace(name="demo", image=images[1], mask=images[1])
+        expected = dict(
+            images=[self.script["summarize"](image) for image in images],
+            prompt=dict(name="demo"),
+        )
+        frames = iter(frames)
         callbacks = {}
 
         def subscribe(msg_type, topic, callback, qos):
@@ -60,11 +64,22 @@ class TestCheckPublishers(unittest.TestCase):
             self.assertRaises(SystemExit) as result,
         ):
             self.script["main"]()
-        self.assertIn("images.count：2／2／0", output.getvalue())
-        for i, image in enumerate(images):
-            digest = image["sha256"]
-            self.assertIn(f"images[{i}].sha256：{digest}／{digest}／0", output.getvalue())
-        self.assertEqual(result.exception.code, 0)
+        return result.exception.code, output.getvalue()
+
+    def test_checks_both_images_after_dropped_frames(self):
+        a, b = image(1, [0]), image(2, [0, 255])
+        code, output = self.run_main((a, b), [a, a, a, b, a, b, a, b])
+        self.assertIn("images.count：2／2／0", output)
+        for i, frame in enumerate((a, b)):
+            digest = self.script["summarize"](frame)["sha256"]
+            self.assertIn(f"images[{i}].sha256：{digest}／{digest}／0", output)
+        self.assertEqual(code, 0)
+
+    def test_rejects_replaced_first_image_when_second_arrives_first(self):
+        a, b, wrong = image(1, [0]), image(2, [0, 255]), image(1, [7])
+        code, output = self.run_main((a, b), [b, wrong] * 8)
+        self.assertIn("images[0].sha256：None／", output)
+        self.assertNotEqual(code, 0)
 
 
 if __name__ == "__main__":
