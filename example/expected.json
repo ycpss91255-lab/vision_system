@@ -1,11 +1,11 @@
 {
   "images": [
-    {"width": 32, "height": 24, "encoding": "rgb8"},
-    {"width": 48, "height": 24, "encoding": "rgb8"}
+    {"width": 32, "height": 24, "encoding": "rgb8", "sha256": "7eb7b99154561840f4d2456f505f523294c3f583105679d304e316141ea12388"},
+    {"width": 48, "height": 24, "encoding": "rgb8", "sha256": "3823035f0b49f5a0d4c1033b63ffd06fb4a8788aede816c7e933b05fe9323106"}
   ],
   "prompt": {
     "name": "mark_a",
-    "image": {"width": 32, "height": 24, "encoding": "rgb8"},
-    "mask": {"width": 32, "height": 24, "encoding": "mono8", "pixels_0": 512, "pixels_255": 256}
+    "image": {"width": 32, "height": 24, "encoding": "rgb8", "sha256": "7eb7b99154561840f4d2456f505f523294c3f583105679d304e316141ea12388"},
+    "mask": {"width": 32, "height": 24, "encoding": "mono8", "pixels_0": 512, "pixels_255": 256, "sha256": "83a93479fc0a34dcda02a3804024a068b0dcbfc9d3519a527c07b5cc77c4fd06"}
   }
 }

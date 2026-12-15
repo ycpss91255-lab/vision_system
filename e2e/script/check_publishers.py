@@ -1,3 +1,4 @@
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -9,7 +10,12 @@ from vision_interfaces.msg import Prompt
 
 
 def metadata(image):
-    return dict(width=image.width, height=image.height, encoding=image.encoding)
+    return dict(
+        width=image.width,
+        height=image.height,
+        encoding=image.encoding,
+        sha256=hashlib.sha256(image.data).hexdigest(),
+    )
 
 
 def check(path, actual, expected):

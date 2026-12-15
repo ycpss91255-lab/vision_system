@@ -90,6 +90,10 @@ e2e_check --expected <expected.toml> --timeout-secs <n>
 2. 訂閱 `prompt_publisher` 依 `example/prompts.toml` 發布的範例，核對名稱、影像與遮罩的尺寸和編碼，以及遮罩中 0 和 255 的像素數。兩個發布器的預期值都在 `example/expected.json`。
 3. `e2e_check` 呼叫排程器的 `Run`。排程器依 `example/pipeline.toml` 指揮唯一的步驟 `e2e_stand_in`，替身依 `example/stand_in.toml` 發布結果。檢查程式依請求編號收取結果，與 `example/expected.toml` 比對。
 
+檢查程式對每張重播影像、prompt 影像和遮罩收到的 ROS 訊息 `data` 計算 SHA-256，逐項印出「項目：實際雜湊／預期雜湊／0」。
+
+`example/expected.json` 的 `sha256` 由合成 PNG 獨立計算。用 zlib 解壓 PNG 的 `IDAT`，確認每列的濾波類型都是 0，去掉每列開頭的濾波位元組。由上到下、由左到右讀取 8 位元灰階值 `v`。重播影像和 prompt 影像（`images/a.png`）依 `rgb8` 將每個像素展開為 `[v, v, v]`，遮罩（`mask.png`）依 `mono8` 保留單一位元組 `v`。將所有像素連續串接，以 `hashlib.sha256(data).hexdigest()` 取得小寫十六進位預期值。
+
 每項列出「項目：實際值／預期值／容差」，精確比對的容差為 0。最後一行是 `E2E PASS` 或 `E2E FAIL`，失敗時結束碼非 0。
 
 `versions/dev.env` 的值只有兩種：`0.0.0` 表示該模組尚未發版；否則填模組 repo 的 git tag 原文 `vX.Y.Z` 或 `vX.Y.Z-rcN`（與映像 tag 相同，帶 `v`）。`.multi.toml` 目前是草稿（vision_system#3），欄位格式待 multi_run#41 決定：
