@@ -95,6 +95,66 @@ fn only_the_specified_output_is_required_when_checking() {
 }
 
 #[test]
+fn passing_checks_print_each_actual_expected_and_tolerance() {
+    let prefix = "e2e_bin_report";
+    let _system = fake_system(prefix, "req-report");
+    let expected = expected_file(
+        prefix,
+        r#"
+[mark_offset]
+status = 0
+
+[mark_offset.marks.mark_a]
+dx = { value = 0.011, tol = 0.002 }
+dy = { value = -0.019, tol = 0.003 }
+
+[mark_offset.marks.mark_b]
+dx = { value = -0.49, tol = 0.025 }
+"#,
+    );
+
+    let out = run_binary(prefix, &expected);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    for (item, values) in [
+        ("mark_offset.status", [0.0, 0.0, 0.0]),
+        ("mark_offset.marks.mark_a.dx", [0.01, 0.011, 0.002]),
+        ("mark_offset.marks.mark_a.dy", [-0.02, -0.019, 0.003]),
+        ("mark_offset.marks.mark_b.dx", [-0.5, -0.49, 0.025]),
+    ] {
+        let row = stdout
+            .lines()
+            .find_map(|line| line.split_once(item))
+            .unwrap_or_else(|| panic!("missing {item} in {stdout}"));
+        let numbers: Vec<f64> = row
+            .1
+            .split(|c: char| !c.is_ascii_digit() && c != '.' && c != '-')
+            .filter_map(|s| s.parse().ok())
+            .collect();
+        assert_eq!(numbers, values, "{item} in {stdout}");
+    }
+}
+
+#[test]
+fn a_run_without_results_still_lists_every_expected_item() {
+    let prefix = "e2e_bin_silent";
+    let expected = expected_file(prefix, "[mark_offset]\nstatus = 0\n");
+
+    let out = run_binary(prefix, &expected);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(1), "stdout:\n{stdout}");
+    assert!(
+        stdout.contains("mark_offset.status：未收到／0／0"),
+        "{stdout}"
+    );
+}
+
+#[test]
 fn a_mark_offset_violation_fails_without_reporting_unrequested_outputs() {
     let prefix = "e2e_bin_fail";
     let _system = fake_system(prefix, "req-f");

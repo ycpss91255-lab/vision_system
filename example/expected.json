@@ -1,0 +1,11 @@
+{
+  "images": [
+    {"width": 32, "height": 24, "encoding": "rgb8"},
+    {"width": 48, "height": 24, "encoding": "rgb8"}
+  ],
+  "prompt": {
+    "name": "mark_a",
+    "image": {"width": 32, "height": 24, "encoding": "rgb8"},
+    "mask": {"width": 32, "height": 24, "encoding": "mono8", "pixels_0": 512, "pixels_255": 256}
+  }
+}

@@ -4,7 +4,7 @@ import unittest
 from _composition import ROOT
 
 TEST_SH = ROOT / "e2e" / "script" / "test.sh"
-PACKAGES = ("e2e_check", "e2e_image_publisher", "prompt_publisher")
+PACKAGES = ("e2e_check", "e2e_image_publisher", "prompt_publisher", "e2e_stand_in")
 
 
 def colcon_build_commands(text):

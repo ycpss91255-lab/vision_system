@@ -486,6 +486,15 @@ pub fn check_requested(
     expected: &Expected,
     requested: &[OutputKind],
 ) -> Vec<Violation> {
+    check_with_report(collected, expected, requested, |_| {})
+}
+
+pub fn check_with_report(
+    collected: &Collected,
+    expected: &Expected,
+    requested: &[OutputKind],
+    mut report: impl FnMut(String),
+) -> Vec<Violation> {
     if collected.request_id.is_empty() {
         return vec![Violation::EmptyRequestId];
     }
@@ -503,6 +512,7 @@ pub fn check_requested(
                 collected,
                 expected,
                 &mut violations,
+                &mut report,
             ),
             OutputKind::ObjectGeometry => check_output(
                 *output,
@@ -510,6 +520,7 @@ pub fn check_requested(
                 collected,
                 expected,
                 &mut violations,
+                &mut report,
             ),
             OutputKind::ObjectPose => check_output(
                 *output,
@@ -517,6 +528,7 @@ pub fn check_requested(
                 collected,
                 expected,
                 &mut violations,
+                &mut report,
             ),
             OutputKind::PoseComparison => check_output(
                 *output,
@@ -524,8 +536,11 @@ pub fn check_requested(
                 collected,
                 expected,
                 &mut violations,
+                &mut report,
             ),
-            OutputKind::MarkOffset => check_mark_offset(collected, expected, &mut violations),
+            OutputKind::MarkOffset => {
+                check_mark_offset(collected, expected, &mut violations, &mut report)
+            }
         }
     }
     violations
@@ -542,7 +557,35 @@ fn is_checked(output: OutputKind, expected: &Expected) -> bool {
     }
 }
 
-fn check_mark_offset(collected: &Collected, expected: &Expected, violations: &mut Vec<Violation>) {
+const ABSENT: &str = "未收到";
+
+fn row(item: String, actual: impl fmt::Display, expected: f64, tol: f64) -> String {
+    format!("{item}：{actual}／{expected}／{tol}")
+}
+
+fn mark_item(c: &MarkCheck) -> String {
+    format!("mark_offset.marks.{}.{}", c.prompt_name, c.field)
+}
+
+fn report_absent_mark_offset(expected: &MarkOffsetExpected, report: &mut impl FnMut(String)) {
+    if let Some(status) = expected.status {
+        report(row("mark_offset.status".into(), ABSENT, status.into(), 0.0));
+    }
+    for c in &expected.marks {
+        report(row(mark_item(c), ABSENT, c.value, c.tol));
+    }
+    for prompt_name in &expected.present {
+        let item = format!("mark_offset.marks.{prompt_name}");
+        report(row(item, ABSENT, 1.0, 0.0));
+    }
+}
+
+fn check_mark_offset(
+    collected: &Collected,
+    expected: &Expected,
+    violations: &mut Vec<Violation>,
+    report: &mut impl FnMut(String),
+) {
     let Some(received) = received_for(
         OutputKind::MarkOffset,
         &collected.mark_offset,
@@ -550,9 +593,12 @@ fn check_mark_offset(collected: &Collected, expected: &Expected, violations: &mu
         collected,
         violations,
     ) else {
+        report_absent_mark_offset(&expected.mark_offset, report);
         return;
     };
     if let Some(status) = expected.mark_offset.status {
+        let item = "mark_offset.status".into();
+        report(row(item, received.status, status.into(), 0.0));
         if status != received.status {
             violations.push(Violation::StatusMismatch {
                 expected: status,
@@ -563,18 +609,20 @@ fn check_mark_offset(collected: &Collected, expected: &Expected, violations: &mu
     }
     let mut reported: Vec<&str> = Vec::new();
     for c in &expected.mark_offset.marks {
-        if reported.contains(&c.prompt_name.as_str()) {
-            continue;
-        }
         let mark = match unique_mark(&received.marks, &c.prompt_name) {
             Ok(mark) => mark,
             Err(violation) => {
-                reported.push(&c.prompt_name);
-                violations.push(violation);
+                report(row(mark_item(c), ABSENT, c.value, c.tol));
+                if !reported.contains(&c.prompt_name.as_str()) {
+                    reported.push(&c.prompt_name);
+                    violations.push(violation);
+                }
                 continue;
             }
         };
-        match compare(mark, &c.field, c.value, c.tol) {
+        let actual = mark.field(&c.field).unwrap_or(f64::NAN);
+        report(row(mark_item(c), actual, c.value, c.tol));
+        match compare(actual, c.value, c.tol) {
             Some(Mismatch::NotANumber) => violations.push(Violation::MarkNotANumber {
                 prompt_name: c.prompt_name.clone(),
                 field: c.field.clone(),
@@ -592,6 +640,13 @@ fn check_mark_offset(collected: &Collected, expected: &Expected, violations: &mu
         }
     }
     for prompt_name in &expected.mark_offset.present {
+        let count = received
+            .marks
+            .iter()
+            .filter(|mark| mark.prompt_name == *prompt_name)
+            .count();
+        let item = format!("mark_offset.marks.{prompt_name}");
+        report(row(item, count, 1.0, 0.0));
         if let Err(violation) = unique_mark(&received.marks, prompt_name) {
             violations.push(violation);
         }
@@ -620,16 +675,23 @@ fn check_output<T: Fields>(
     collected: &Collected,
     expected: &Expected,
     violations: &mut Vec<Violation>,
+    report: &mut impl FnMut(String),
 ) {
-    let Some(received) = received_for(output, received, |o| &o.request_id, collected, violations)
-    else {
-        return;
-    };
     let checks: Vec<&FieldCheck> = expected
         .checks
         .iter()
         .filter(|c| c.output == output)
         .collect();
+    let received = received_for(output, received, |o| &o.request_id, collected, violations);
+    if received.is_none_or(|r| r.items.is_empty()) {
+        for c in &checks {
+            let item = format!("{output}.{}", c.field);
+            report(row(item, ABSENT, c.value, c.tol));
+        }
+    }
+    let Some(received) = received else {
+        return;
+    };
     if checks.is_empty() {
         return;
     }
@@ -639,7 +701,10 @@ fn check_output<T: Fields>(
     }
     for (index, item) in received.items.iter().enumerate() {
         for c in &checks {
-            match compare(item, &c.field, c.value, c.tol) {
+            let actual = item.field(&c.field).unwrap_or(f64::NAN);
+            let name = format!("{output}.{}", c.field);
+            report(row(name, actual, c.value, c.tol));
+            match compare(actual, c.value, c.tol) {
                 Some(Mismatch::NotANumber) => violations.push(Violation::NotANumber {
                     output,
                     index,
@@ -688,8 +753,7 @@ enum Mismatch {
     OutOfTolerance(f64),
 }
 
-fn compare(item: &impl Fields, field: &str, value: f64, tol: f64) -> Option<Mismatch> {
-    let actual = item.field(field).unwrap_or(f64::NAN);
+fn compare(actual: f64, value: f64, tol: f64) -> Option<Mismatch> {
     if actual.is_nan() {
         Some(Mismatch::NotANumber)
     } else if (actual - value).abs() > tol {

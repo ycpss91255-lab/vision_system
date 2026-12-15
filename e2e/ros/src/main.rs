@@ -1,8 +1,20 @@
 use std::process::ExitCode;
 
-use e2e_check::e2e_core::{check_requested, Expected};
+use e2e_check::e2e_core::{check_with_report, Collected, Expected, OutputKind};
 use e2e_check::rclrs::{Context, CreateBasicExecutor};
 use e2e_check::{cli, run_and_collect};
+
+fn report_absent(expected: &Expected, requested: &[OutputKind]) {
+    let nothing = Collected {
+        request_id: "none".to_string(),
+        mask_comparison: None,
+        object_geometry: None,
+        object_pose: None,
+        pose_comparison: None,
+        mark_offset: None,
+    };
+    check_with_report(&nothing, expected, requested, |row| println!("{row}"));
+}
 
 fn main() -> ExitCode {
     let args = match cli::parse(std::env::args().skip(1)) {
@@ -37,11 +49,14 @@ fn main() -> ExitCode {
         Ok(c) => c,
         Err(e) => {
             eprintln!("e2e_check: {e}");
+            report_absent(&expected, &args.topics.kinds());
             return ExitCode::from(1);
         }
     };
 
-    let violations = check_requested(&collected, &expected, &args.topics.kinds());
+    let violations = check_with_report(&collected, &expected, &args.topics.kinds(), |row| {
+        println!("{row}")
+    });
     if violations.is_empty() {
         println!("e2e_check: request {:?} passed", collected.request_id);
         return ExitCode::SUCCESS;

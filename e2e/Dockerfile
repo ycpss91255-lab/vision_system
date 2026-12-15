@@ -3,7 +3,7 @@ FROM ghcr.io/ycpss91255-lab/ros_node-rs:main-rust-base@sha256:cd90cf81536daa27af
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 ARG VISION_INTERFACES_REF=v0.2.1
-ARG PIPELINE_SCHEDULER_REF=v0.2.0-rc1
+ARG PIPELINE_SCHEDULER_REF=v0.2.0-rc2
 
 ENV E2E_WS=/ws \
     CARGO_TARGET_DIR=/ws/target \
@@ -29,11 +29,13 @@ COPY core/Cargo.toml src/e2e/core/
 COPY ros/Cargo.toml ros/package.xml src/e2e/ros/
 COPY image_publisher/Cargo.toml image_publisher/package.xml src/e2e/image_publisher/
 COPY prompt_publisher/Cargo.toml prompt_publisher/package.xml src/e2e/prompt_publisher/
-RUN mkdir -p src/e2e/core/src src/e2e/ros/src src/e2e/image_publisher/src src/e2e/prompt_publisher/src \
+COPY stand_in/Cargo.toml stand_in/package.xml src/e2e/stand_in/
+RUN mkdir -p src/e2e/core/src src/e2e/ros/src src/e2e/image_publisher/src src/e2e/prompt_publisher/src src/e2e/stand_in/src \
  && touch src/e2e/core/src/lib.rs src/e2e/ros/src/lib.rs src/e2e/image_publisher/src/lib.rs src/e2e/prompt_publisher/src/lib.rs \
  && echo 'fn main() {}' > src/e2e/ros/src/main.rs \
  && echo 'fn main() {}' > src/e2e/image_publisher/src/main.rs \
  && echo 'fn main() {}' > src/e2e/prompt_publisher/src/main.rs \
+ && echo 'fn main() {}' > src/e2e/stand_in/src/main.rs \
  && source /opt/ros/humble/setup.bash \
  && source /ws/install/setup.bash \
  && cargo fetch --locked --manifest-path src/e2e/Cargo.toml \

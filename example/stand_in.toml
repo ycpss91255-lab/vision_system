@@ -1,0 +1,10 @@
+[mark_offset]
+topic = "/demo/offset/mark_offset"
+status = 0
+reason = "synthetic"
+
+[[mark_offset.marks]]
+prompt_name = "mark_a"
+dx = 0.125
+dy = -0.375
+dz = 0.0625

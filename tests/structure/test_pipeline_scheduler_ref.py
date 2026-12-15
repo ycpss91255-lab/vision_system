@@ -4,7 +4,7 @@ import unittest
 from _composition import ROOT
 
 DOCKERFILE = ROOT / "e2e" / "Dockerfile"
-EXPECTED_REF = "v0.2.0-rc1"
+EXPECTED_REF = "v0.2.0-rc2"
 REF_ARG_RE = re.compile(r"^\s*ARG\s+PIPELINE_SCHEDULER_REF=(\S+)\s*$", re.MULTILINE)
 
 
