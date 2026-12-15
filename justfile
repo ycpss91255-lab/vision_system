@@ -16,7 +16,11 @@ lint: e2e-check-image
 e2e-check-image:
     docker build -t {{e2e_image}} -f e2e/Dockerfile e2e
 
-e2e: (_unittest "tests/e2e")
+[no-exit-message]
+e2e:
+    @bash scripts/e2e.sh
+
+acceptance: (_unittest "tests/e2e")
 
 _unittest dir:
     docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/w:ro -w /w python:3.12-slim python -m unittest discover -s {{dir}} -v
