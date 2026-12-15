@@ -1,3 +1,4 @@
+import json
 import re
 import tomllib
 import unittest
@@ -22,6 +23,19 @@ class TestE2eRecipes(unittest.TestCase):
 
 
 class TestE2eExample(unittest.TestCase):
+    def test_expected_pixel_hashes(self):
+        expected = json.loads((EXAMPLE / "expected.json").read_text())
+        images = expected["images"]
+        self.assertEqual(len(images), len(list((EXAMPLE / "images").glob("*.png"))))
+        entries = {f"images[{i}]": image for i, image in enumerate(images)}
+        for key in ("image", "mask"):
+            entries[f"prompt.{key}"] = expected["prompt"][key]
+        for path, entry in entries.items():
+            with self.subTest(path=path):
+                self.assertIn("sha256", entry)
+                self.assertIsInstance(entry["sha256"], str)
+                self.assertRegex(entry["sha256"], r"\A[0-9a-fA-F]{64}\Z")
+
     def test_example_inputs_and_expected_results(self):
         self.assertTrue(EXAMPLE.is_dir(), "missing example/")
         for name in ("expected.toml", "prompts.toml"):
