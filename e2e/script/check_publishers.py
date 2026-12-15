@@ -1,3 +1,4 @@
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -8,8 +9,13 @@ from sensor_msgs.msg import Image
 from vision_interfaces.msg import Prompt
 
 
-def metadata(image):
-    return dict(width=image.width, height=image.height, encoding=image.encoding)
+def summarize(image):
+    return dict(
+        width=image.width,
+        height=image.height,
+        encoding=image.encoding,
+        sha256=hashlib.sha256(image.data).hexdigest(),
+    )
 
 
 def check(path, actual, expected):
@@ -36,16 +42,16 @@ def main():
             cycle = images[:-1]
         if cycle and prompts:
             break
-    frames = sorted(map(metadata, cycle or images), key=lambda frame: frame["width"])
+    frames = sorted(map(summarize, cycle or images), key=lambda frame: frame["width"])
     valid = check("images.count", len(frames), len(expected["images"]))
     for i, frame in enumerate(expected["images"]):
         valid &= check(f"images[{i}]", frames[i] if i < len(frames) else {}, frame)
     if not cycle or not prompts:
         raise SystemExit("Timed out waiting for a full image cycle and prompt")
     prompt = prompts[0]
-    mask = metadata(prompt.mask)
+    mask = summarize(prompt.mask)
     mask.update(pixels_0=prompt.mask.data.count(0), pixels_255=prompt.mask.data.count(255))
-    actual = dict(name=prompt.name, image=metadata(prompt.image), mask=mask)
+    actual = dict(name=prompt.name, image=summarize(prompt.image), mask=mask)
     valid &= check("prompt", actual, expected["prompt"])
     rclpy.shutdown()
     raise SystemExit(0 if valid else 1)
